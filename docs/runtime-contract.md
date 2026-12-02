@@ -28,7 +28,8 @@ The agent accepts text prompts, and stdio or streamable-HTTP MCP servers (with H
 | `skills` | list | Built-in Python tools to pre-import: `bash`, `edit`, `fetch`, `search` ([Tools](tools.md#built-in-python-tools)) |
 | `builtin_tools` | list or null | Native tools; null means `["ipython"]` ([Tools](tools.md#native-tools)) |
 | `kernel_env` | object | Variables added to the kernel's minimal environment |
-| `search_api_key` | string or null | Serper key for `search`, held by the supervisor |
+| `search_api_key` | string or null | The search provider's key for `search`, held by the supervisor |
+| `search_provider` | string | The provider behind `search`: `serper` (default) or `eco` ([You.com Eco Search](https://you.com/docs/api-reference/search/v1-eco_search)) |
 | `network_block` | list | Domains, wildcard hosts or URL origins that `search` results must not point to |
 | `execution_command` | list or null | A trusted argv starting `python -m rlm.execution`, for [split execution](split-execution.md) over stdio |
 | `execution_cwd` | string or null | The tools' working directory in split execution |
@@ -57,6 +58,7 @@ The only process environment variable is `RLM_HOME` (default `~/.rlm`): the root
 | `max_compactions` | null | Compactions per session |
 | `max_compaction_attempts` | 5 | Summary attempts within one compaction |
 | `allow_git` | false | Lift the guard that refuses Git commands reaching beyond the current branch (other refs, branch and tag listings, `clone`, `fetch`, `pull`) |
+| `vision` | false | The model reads images: images a tool call shows (`attach_image(path, ...)`, image display output, MCP image blocks; up to 10 MiB of image file bytes in total per tool call) are sent as image parts in the tool response with its original tool call ID. Off, the result keeps a text pointer per image, naming an attached image's file |
 
 **Model-call admission.** `max_concurrent_subagents` bounds calls across the tree. Queued calls closer to the root go first, FIFO within a depth, and calls in flight are not preempted, so continuous shallow work can delay deeper agents. Tools, child waits and the backoff between outer retries hold no slot; the SDK's own retries stay within one. The limit is per tree: a cap across trees belongs in the runner or inference gateway.
 

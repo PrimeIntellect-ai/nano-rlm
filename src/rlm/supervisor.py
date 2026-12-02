@@ -237,7 +237,7 @@ class SessionTreeSupervisor:
                 capability=capability,
                 name="search",
                 description=(
-                    "Run a web search via Serper and return formatted title, URL, "
+                    "Run a web search and return formatted title, URL, "
                     "and snippet results."
                 ),
                 input_schema={
@@ -349,6 +349,7 @@ class SessionTreeSupervisor:
         return await run_search(
             self._root_config.search_api_key,
             network_block=self._root_config.network_block,
+            provider=self._root_config.search_provider,
             **arguments,
         )
 
@@ -1313,7 +1314,7 @@ class SessionTreeSupervisor:
         scope_id: str,
         skill_capability: str,
         arguments: dict[str, Any],
-    ) -> asyncio.Task[str]:
+    ) -> asyncio.Task[str | dict[str, Any]]:
         async with self._lock:
             invocation_id = self._capabilities.get(capability)
             scope = self._scopes.get(scope_id)
