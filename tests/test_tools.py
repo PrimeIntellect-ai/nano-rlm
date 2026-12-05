@@ -393,6 +393,25 @@ def test_repl_shares_image_budget_across_attach_and_display(session, monkeypatch
         repl.shutdown()
 
 
+def test_repl_recovers_from_extreme_image_dimensions(session):
+    from PIL import Image
+
+    path = session.dir / "crop.png"
+    repl = IPythonREPL(cwd=str(session.dir), session=session)
+    repl.start()
+    try:
+        for width, height in [(1, 902), (1608, 8)]:
+            Image.new("RGB", (width, height)).save(path)
+            error = repl.execute(f"attach_image({str(path)!r})")
+            assert f"{width}x{height}" in error and "pad the short side" in error
+            assert repl.take_images() == []
+        Image.new("RGB", (8, 1600)).save(path)
+        assert "[image 1:" in repl.execute(f"attach_image({str(path)!r})")
+        assert len(repl.take_images()) == 1
+    finally:
+        repl.shutdown()
+
+
 def test_attach_validates_the_whole_batch_before_display(tmp_path, monkeypatch):
     from rlm.images import MAX_IMAGE_BYTES_PER_CALL, ImageBudgetExceeded, attach_image
 

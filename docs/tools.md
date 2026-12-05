@@ -38,7 +38,7 @@ The contract's `skills` list pre-imports these into the kernel by name:
 
 ## Images
 
-With the policy's `vision` on, use `attach_image(path, ...)` in an IPython cell to show the model PNG, JPEG, WebP or GIF files. IPython display output and MCP image blocks go through the same path. There is one 10 MiB budget per tool call, measured before base64 encoding. An over-budget call sends no images and asks the model to attach fewer files or compress/resize them. The tool response carries its original call ID, a text part with numbered pointers, and an image part for each file in order. Without `vision`, the result keeps only those pointers, including the file paths supplied to `attach_image`. The shorter `attach` name is an alias.
+With the policy's `vision` on, use `attach_image(path, ...)` in an IPython cell to show the model PNG, JPEG, WebP or GIF files. IPython display output and MCP image blocks go through the same path. There is one 10 MiB budget per tool call, measured before base64 encoding. An over-budget call sends no images and asks the model to attach fewer files or compress/resize them. The tool response carries its original call ID, a text part with numbered pointers, and an image part for each file in order. Without `vision`, the result keeps only those pointers, including the file paths supplied to `attach_image`. For files passed to `attach_image`, the longest side can be up to 200 times the shortest. If any file exceeds that ratio, the tool reports its dimensions before displaying any files from that call. Widen the crop or pad its short side and try again. The shorter `attach` name is an alias.
 
 ## Python tool packages
 
