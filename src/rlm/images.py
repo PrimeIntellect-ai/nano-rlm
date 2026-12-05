@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 from pathlib import Path
 
 IMAGE_MIMES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+MAX_ASPECT_RATIO = 200
 MAX_IMAGE_BYTES_PER_CALL = 10 * 1024 * 1024
 
 
@@ -38,6 +40,7 @@ def sniff_mime(data: bytes) -> str | None:
 def attach_image(path: str | Path, *paths: str | Path) -> None:
     """Show one or more image files together (up to 10 MiB total per tool call)."""
     from IPython.display import display
+    from PIL import Image
 
     remaining = MAX_IMAGE_BYTES_PER_CALL
     images = []
@@ -50,6 +53,13 @@ def attach_image(path: str | Path, *paths: str | Path) -> None:
         mime = sniff_mime(data)
         if mime is None:
             raise ValueError(f"{name}: not a PNG, JPEG, WebP or GIF image")
+        with Image.open(BytesIO(data)) as image:
+            width, height = image.size
+        if max(width, height) > MAX_ASPECT_RATIO * min(width, height):
+            raise ValueError(
+                f"{name}: image is {width}x{height}; the longest side must be at most "
+                f"{MAX_ASPECT_RATIO} times the shortest. Widen the crop or pad the short side."
+            )
         images.append((source, mime, data))
         remaining -= len(data)
 

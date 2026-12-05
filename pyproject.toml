@@ -29,6 +29,7 @@ dependencies = [
     "pydantic",
     "typing-extensions",
     "watchfiles>=1.1,<2",
+    "pillow",
 ]
 
 [project.scripts]
