@@ -124,6 +124,8 @@ class Swarm:
             activity.clear()
             if self.supervisor.population_failures():
                 return "agent_failed"
+            if violation := self.supervisor.population_violation:
+                return violation
             self.supervisor.fire_due_reminders()
             if self.supervisor.population_quiescent():
                 return self._quiescent_reason()

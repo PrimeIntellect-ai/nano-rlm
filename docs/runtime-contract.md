@@ -81,7 +81,7 @@ An optional `messageId` deduplicates retries within the session; reusing an ID w
 
 Prompt responses and the `session/close` response carry one credential-free snapshot under `ai.prime.rlm/session-v1`: the session ID and last stop reason, the model, turns, cumulative token usage, metrics (compactions, sub-agent calls, programmatic tool calls, ...), supervisor counters and the effective limits. The `session/close` snapshot is authoritative.
 
-The ACP stop reason says when a limit cut a prompt short; the snapshot's `last_stop_reason` names the exact cause. A population episode additionally carries a `population` block with the admission counts, membership counters, episode answer and per-agent usage, and its `last_stop_reason` is the episode's stop: `quiescent` (no agent can act again), `extinct` (every admitted agent ended), `max_agent_turns`, `max_seconds` or `agent_failed` (an infrastructure failure of one agent ends the episode as an error after the summary is written):
+The ACP stop reason says when a limit cut a prompt short; the snapshot's `last_stop_reason` names the exact cause. A population episode additionally carries a `population` block with the admission counts, membership counters, episode answer and per-agent usage, and its `last_stop_reason` is the episode's stop: `quiescent` (no agent can act again), `extinct` (every admitted agent ended), `max_agent_turns`, `max_seconds`, `compaction_failed` or `format_violation` (one agent's context could not be compacted, or its summary broke the format: the episode ends at once with that stop) or `agent_failed` (an infrastructure failure of one agent ends the episode as an error after the summary is written):
 
 | `last_stop_reason` | Cause | ACP stop reason |
 | --- | --- | --- |

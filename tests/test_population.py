@@ -612,6 +612,29 @@ async def test_peers_hold_inference_permits_concurrently(tmp_path):
     assert all_in.is_set()
 
 
+@pytest.mark.parametrize("violation", ["compaction_failed", "format_violation"])
+async def test_a_peer_violation_ends_the_episode(tmp_path, violation):
+    script = _Script()
+
+    async def broke(agent):
+        return "context exhausted"
+
+    async def busy(agent):
+        await asyncio.sleep(30)
+        return "never"
+
+    script.turns = {"agent-1": [broke], "agent-2": [busy]}
+    script.stops = {"agent-1": [violation]}
+    swarm = _swarm(tmp_path, script, founders=2, max_live_agents=2, max_total_agents=2)
+    try:
+        await asyncio.wait_for(swarm.prompt("work"), 10)
+    finally:
+        await swarm.aclose()
+
+    assert swarm.stop_reason == violation
+    assert swarm.execution_snapshot()["population"]["stop_reason"] == violation
+
+
 async def test_episode_wall_clock_stops_running_agents(tmp_path):
     script = _Script()
 
