@@ -330,6 +330,8 @@ class SessionTreeSupervisor:
         self._tool_stats: dict[str, ProgrammaticToolCallStats] = {}
         self._capabilities = {root.capability: root_id}
         self._inference = _InferencePool(runtime_config.policy.max_concurrent_subagents)
+        # Population mode: one inference pool per peer tree (founders and independent spawns).
+        self._peer_inference: dict[str, _InferencePool] = {}
         # Population mode: the root record stands for the episode, not a model agent.
         self._population = runtime_config.policy.population
         self._population_open = False
@@ -362,13 +364,22 @@ class SessionTreeSupervisor:
     @asynccontextmanager
     async def inference_slot(self, invocation_id: str) -> AsyncIterator[None]:
         agent = self._invocations[invocation_id]
-        # The population queues FIFO: depth priority would favor founders.
-        depth = 0 if self._population else agent.runtime_config.invocation.depth
-        await self._inference.acquire(depth)
+        pool = self._inference
+        if self._population:
+            # Each peer is its own tree: max_concurrent_subagents bounds that tree, so peers never
+            # wait for each other's model calls.
+            peer_id = invocation_id
+            while self._parents[peer_id] is not None:
+                peer_id = self._parents[peer_id]
+            pool = self._peer_inference.setdefault(
+                peer_id,
+                _InferencePool(agent.runtime_config.policy.max_concurrent_subagents),
+            )
+        await pool.acquire(agent.runtime_config.invocation.depth)
         try:
             yield
         finally:
-            self._inference.release()
+            pool.release()
 
     @property
     def total_calls(self) -> int:
@@ -557,6 +568,7 @@ class SessionTreeSupervisor:
                 "task": self._episode_task,
                 "drafts": str(agent.session.dir / "drafts"),
                 "job_hold_seconds": agent.runtime_config.policy.exec_timeout,
+                "max_total_tokens": agent.runtime_config.policy.max_total_tokens,
                 **self._population.model_dump(),
             }
         return context

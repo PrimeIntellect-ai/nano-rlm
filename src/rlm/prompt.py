@@ -354,7 +354,9 @@ a new turn in the same context. The episode ends once every agent is idle or gon
 message pending, or when a budget or the clock runs out; then every agent stops. So when
 nothing useful is left for you to do, reply and go idle rather than waiting or polling. A
 shell job still running when you go idle wakes you when it finishes, but holds the episode
-open for at most {job_hold_seconds}s.{turn_cap}
+open for at most {job_hold_seconds}s.{turn_cap}{limits}
+Agents work at the same time: split independent parts of the work across agents instead of
+doing them one after another.
 
 {output}
 
@@ -387,9 +389,7 @@ cascade when either of you ends), the spawn is recorded for provenance and spend
 attribution, and you get a handle to observe it (`info()`, `history()`, `result()`) and
 message it like any peer. Its first message is your brief, and it sees the episode task in
 its system prompt: say what to do, what to report and how to coordinate.
-`child = await rlm.agent.spawn(brief)` (the default) instead spawns a beholden child one
-depth deeper: it reports to you, ends with you, and counts against the tree limits
-(max_depth, max_subagent_calls) — the usual delegation.
+{beholden}
 Peers (founders and independent spawns) count against the population's caps: at most
 {max_live_agents} hold a kernel at once, idle ones included, and at most {max_total_agents}
 are admitted over the episode, founders included. At the live cap a birth retires the agent
@@ -407,6 +407,13 @@ status (starting, running, waiting, idle, retired, ...) and task; membership cha
 (joins, retirements, revivals, ends) arrive in your inbox and replay in order with
 `await rlm.population.events()`."""
 
+POPULATION_BEHOLDEN_PROMPT = """`child = await rlm.agent.spawn(brief)` (the default) instead spawns a beholden child one
+depth deeper: it reports to you, ends with you, and counts against the tree limits
+(max_depth, max_subagent_calls) — the usual delegation."""
+
+POPULATION_NO_BEHOLDEN_PROMPT = """Beholden children are off in this episode (max_depth 0): spawn peers with
+`independent=True`."""
+
 POPULATION_ANSWER_PROMPT = """### Episode answer
 Unless the task declares final artifacts below, the episode is scored on its episode
 answer, not on any agent's reply.
@@ -416,13 +423,25 @@ only if nobody submitted since you read it; otherwise it raises answer_conflict,
 it again and resubmit only if yours is better. Submit only the final answer, in exactly the
 format the task asks for (for example `\boxed{...}`), not an account of how you got it, and
 leave a correct answer alone. Pass LaTeX as a raw string, `r"\boxed{\frac{1}{2}}"`: in a
-plain string Python reads `\b`, `\f` and `\n` as escape characters."""
+plain string Python reads `\b`, `\f` and `\n` as escape characters.
+
+### Finishing
+Once the submitted answer is the one you want scored: write `DONE: <answer>` on the board,
+message any agent still working on something no longer needed, and reply without a tool
+call. The episode ends once no agent has anything left to do; when the clock or a budget
+runs out it ends with the answer as it is then."""
 
 POPULATION_WORKSPACE_PROMPT = """### Episode output
 The episode is scored on the final state of the shared workspace, checked after every agent
 stops; no reply or episode answer is scored. All agents edit the same files: claim the parts
 you change on the board before editing, do not undo or overwrite another agent's work without
-agreeing on it, and leave the workspace in the state you want scored."""
+agreeing on it, and leave the workspace in the state you want scored.
+
+### Finishing
+When the workspace holds the result you want scored and you have checked it: write
+`DONE: <one line>` on the board, message any agent still working on something no longer
+needed, and reply without a tool call. The episode ends once no agent has anything left to
+do; when the clock or a budget runs out it ends with the workspace as it is then."""
 
 POPULATION_ARTIFACTS_PROMPT = """### Final artifacts
 The episode is scored on these files: {artifacts}. Never write them directly: write
@@ -608,7 +627,13 @@ def build_system_prompt(
         if vision:
             parts.append(VISION_PROMPT)
         if population:
-            parts.append(_population_prompt(agent_info["name"], population))
+            parts.append(
+                _population_prompt(
+                    agent_info["name"],
+                    population,
+                    beholden=has_ipython and allow_recursion,
+                )
+            )
         elif can_delegate:
             parts.append(AGENT_PROMPT)
         else:
@@ -660,7 +685,23 @@ def build_system_prompt(
     return "\n\n".join(parts)
 
 
-def _population_prompt(name: str, population: dict) -> str:
+def _population_limits(population: dict) -> str:
+    limits = []
+    if population["max_seconds"]:
+        limits.append(f"a wall clock of {population['max_seconds'] / 60:g} minutes")
+    if population.get("max_total_tokens"):
+        limits.append(
+            f"{population['max_total_tokens']:,} new tokens shared by all agents"
+        )
+    if not limits:
+        return ""
+    return (
+        f" The episode has {' and '.join(limits)}; `await rlm.population.status()` shows "
+        "what is left."
+    )
+
+
+def _population_prompt(name: str, population: dict, *, beholden: bool) -> str:
     origin = (
         "You are one of the founders admitted when the episode started."
         if population["founder"]
@@ -677,6 +718,10 @@ def _population_prompt(name: str, population: dict) -> str:
         output=POPULATION_WORKSPACE_PROMPT
         if population["scored_on"] == "workspace"
         else POPULATION_ANSWER_PROMPT,
+        limits=_population_limits(population),
+        beholden=POPULATION_BEHOLDEN_PROMPT
+        if beholden
+        else POPULATION_NO_BEHOLDEN_PROMPT,
         founders=population["founders"],
         max_live_agents=population["max_live_agents"],
         max_total_agents=population["max_total_agents"],

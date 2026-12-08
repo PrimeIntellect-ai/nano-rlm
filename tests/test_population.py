@@ -577,6 +577,41 @@ async def test_concurrent_spawns_never_exceed_the_live_cap(tmp_path):
     assert swarm.execution_snapshot()["population"]["peak_live"] == 3
 
 
+async def test_peers_hold_inference_permits_concurrently(tmp_path):
+    script = _Script()
+    inside = 0
+    all_in = asyncio.Event()
+
+    async def founder(agent):
+        nonlocal inside
+        async with agent.supervisor.inference_slot(agent.invocation_id):
+            inside += 1
+            if inside == 3:
+                all_in.set()
+            await asyncio.wait_for(all_in.wait(), 5)
+        return "done"
+
+    script.turns = {f"agent-{i}": [founder] for i in (1, 2, 3)}
+    config = _config(founders=3, max_live_agents=3, max_total_agents=3)
+    config = config.model_copy(
+        update={
+            "policy": config.policy.model_copy(update={"max_concurrent_subagents": 1})
+        }
+    )
+    swarm = Swarm(
+        cwd=str(tmp_path), session=Session(tmp_path / "episode"), runtime_config=config
+    )
+    swarm.supervisor._engine_factory = _scripted_factory(script)
+    swarm.supervisor.script = script
+    try:
+        await asyncio.wait_for(swarm.prompt("work"), 10)
+    finally:
+        await swarm.aclose()
+
+    # max_concurrent_subagents bounds each peer's own tree, not the population.
+    assert all_in.is_set()
+
+
 async def test_episode_wall_clock_stops_running_agents(tmp_path):
     script = _Script()
 
@@ -1061,13 +1096,39 @@ def test_population_prompt_replaces_tree_instructions():
                 "spawned_by": None,
                 "scored_on": "workspace",
                 "max_agent_turns": 40,
+                "max_seconds": 2700.0,
+                "max_total_tokens": 1_000_000,
                 "artifacts": (),
             },
         },
     )
     assert "final state of the shared workspace" in workspace
+    assert (
+        "a wall clock of 45 minutes and 1,000,000 new tokens shared by all agents"
+        in workspace
+    )
+    assert "### Finishing" in workspace and "`DONE: <one line>`" in workspace
+    assert "wall clock" not in text
     assert "rlm.population.submit" not in workspace
     assert "at most 40 model calls" in workspace
+    assert "spawns a beholden child" in workspace
+    peers_only = build_system_prompt(
+        "/w",
+        [],
+        session_dir="/s",
+        allow_recursion=False,
+        allow_git=False,
+        active_tools=tools,
+        agent_info={
+            "id": "x",
+            "parent_id": None,
+            "name": "agent-1",
+            "persistent": True,
+            "population": population,
+        },
+    )
+    assert "spawns a beholden child" not in peers_only
+    assert "Beholden children are off" in peers_only
     for tree_rule in (
         "You are a sub-agent",
         "message siblings",

@@ -209,6 +209,7 @@ class Swarm:
                 "max_tokens": policy.max_tokens,
                 "compaction": policy.compaction,
                 "summarize_at_tokens": policy.summarize_at_tokens,
+                "summary_budget_tokens": policy.summary_budget_tokens,
                 "max_compactions": policy.max_compactions,
                 "max_compaction_attempts": policy.max_compaction_attempts,
                 "allow_git": policy.allow_git,
