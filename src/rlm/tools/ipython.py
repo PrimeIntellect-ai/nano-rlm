@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import zmq
+
 from rlm.images import IMAGE_MIMES, MAX_IMAGE_BYTES_PER_CALL
 from rlm.images import ImageBudgetExceeded, decoded_size
 from rlm.tools.base import ToolContext, ToolOutcome
@@ -559,7 +561,7 @@ from rlm.images import attach, attach_image
                 return False
             try:
                 msg = self._kc.get_iopub_msg(timeout=remaining)
-            except Empty:
+            except (Empty, zmq.ZMQError):  # a ZMQError means the channel is gone: recover
                 return False
             if (
                 msg["parent_header"].get("msg_id") == msg_id
