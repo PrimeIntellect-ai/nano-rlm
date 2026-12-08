@@ -807,11 +807,19 @@ class RLMEngine:
             self._invocation_id, include_queue=include_queue
         )
         for event in instructions:
-            message, provenance = agent_input(
-                event["content"],
-                agent=event.get("sender_id"),
-                kind="steer" if event.get("type") == "steer" else "instruction",
-            )
+            if event.get("type") in ("agent.dm", "agent.broadcast"):
+                message, provenance = agent_input(
+                    event["content"]["text"],
+                    agent=event["content"]["name"],
+                    kind="dm" if event["type"] == "agent.dm" else "broadcast",
+                    sender="peer",
+                )
+            else:
+                message, provenance = agent_input(
+                    event["content"],
+                    agent=event.get("sender_id"),
+                    kind="steer" if event.get("type") == "steer" else "instruction",
+                )
             self.session.log(
                 {
                     "type": "parent_message",

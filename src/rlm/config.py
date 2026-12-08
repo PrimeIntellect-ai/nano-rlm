@@ -73,6 +73,10 @@ class PopulationPolicy(_ConfigModel):
     max_subagent_calls instead."""
     idle_grace_seconds: float = Field(default=60, ge=0)
     """How long an idle peer keeps its kernel before an admission may retire it."""
+    message_delivery: Literal["inbox", "push"] = "inbox"
+    """How DMs and broadcasts reach their recipient: "inbox" lands them in its inbox,
+    announced by one coalesced notice for it to read; "push" delivers each into its
+    conversation at its next model call, attributed to the sender, waking it if idle."""
     reminder_seconds: float = Field(default=60, ge=0)
     """While a peer is idle with unread inbox events, repeat the inbox notice at this
     interval until it reads them; 0 disables the reminder."""

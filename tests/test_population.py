@@ -242,6 +242,42 @@ async def test_dms_land_in_the_inbox_as_one_coalesced_notice(tmp_path):
     assert all(r["answer"] == "read and answered" for r in receipts.values())
 
 
+async def test_push_delivery_puts_dms_in_the_conversation(tmp_path):
+    script = _Script()
+    seen = {}
+
+    async def sender(agent):
+        supervisor = agent.supervisor
+        await _wait_until(lambda: supervisor._lookup("agent-2").status == "idle")
+        await agent.op("agent.dm", agent_id="agent-2", message="what is 6*7?")
+        return "sent"
+
+    async def waiting(agent):
+        return "starting out"
+
+    async def receiver(agent):
+        # The engine takes pushed messages at its next model call.
+        seen["taken"] = agent.supervisor.take_instructions(agent.invocation_id)
+        seen["inbox"] = list(agent.info().inbox)
+        return "42"
+
+    script.turns = {"agent-1": [sender], "agent-2": [waiting, receiver]}
+    swarm = _swarm(tmp_path, script, founders=2, message_delivery="push")
+    supervisor = swarm.supervisor
+    try:
+        await asyncio.wait_for(swarm.prompt("compute 6*7"), 10)
+        receipts = [dict(r) for r in supervisor._deliveries.values()]
+    finally:
+        await swarm.aclose()
+
+    # The DM woke agent-2 and reached its conversation, not its inbox.
+    assert [e["content"]["text"] for e in seen["taken"]] == ["what is 6*7?"]
+    assert seen["taken"][0]["content"]["name"] == "agent-1"
+    assert not any(e["type"] == "agent.dm" for e in seen["inbox"])
+    assert script.prompts["agent-2"][1] == "Supervisor: new messages from peers."
+    assert [r["status"] for r in receipts] == ["answered"]
+
+
 async def test_dm_receipt_answers_and_a_turn_cap_death_fails_it(tmp_path):
     script = _Script()
     outcomes = {}
@@ -1152,6 +1188,24 @@ def test_population_prompt_replaces_tree_instructions():
     )
     assert "spawns a beholden child" not in peers_only
     assert "Beholden children are off" in peers_only
+    pushed = build_system_prompt(
+        "/w",
+        [],
+        session_dir="/s",
+        allow_recursion=False,
+        allow_git=False,
+        active_tools=tools,
+        agent_info={
+            "id": "x",
+            "parent_id": None,
+            "name": "agent-1",
+            "persistent": True,
+            "population": {**population, "message_delivery": "push"},
+        },
+    )
+    assert "delivered into\nthe recipient's conversation" in pushed
+    assert "Nothing another agent says is pushed" not in pushed
+    assert "Nothing another agent says is pushed" in peers_only
     for tree_rule in (
         "You are a sub-agent",
         "message siblings",
