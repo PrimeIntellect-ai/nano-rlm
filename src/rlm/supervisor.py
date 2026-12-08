@@ -64,6 +64,8 @@ MAX_LONG_RUN_NOTES = 3
 MAX_WAIT_HELD_JOB_HINTS = 2
 # shell.completed events carry this much of the end of the output.
 COMPLETED_TAIL_BYTES = 4 * 1024
+# A peer's turn that ends on one of these ends the population episode with that stop.
+VIOLATION_STOPS = frozenset({"compaction_failed", "format_violation"})
 # Hint once per variable after this many command prefixes.
 ENV_PREFIX_HINT_AFTER = 3
 _ENV_ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
@@ -359,6 +361,7 @@ class SessionTreeSupervisor:
         self._artifacts: dict[Path, dict[str, Any]] = {}  # resolved path -> state
         self._board: SharedBoard | None = None
         self._answer: dict[str, Any] = {"text": "", "revision": 0, "author": None}
+        self._violation: str | None = None
         self._activity = asyncio.Event()
 
     @asynccontextmanager
@@ -1010,6 +1013,12 @@ class SessionTreeSupervisor:
             for agent in self._population_agents()
             if agent.failure is not None
         ]
+
+    @property
+    def population_violation(self) -> str | None:
+        """The first violation a peer's turn ended on (its context could not be compacted,
+        or its summary broke the format), which ends the episode."""
+        return self._violation
 
     @property
     def activity(self) -> asyncio.Event:
@@ -2499,6 +2508,11 @@ class SessionTreeSupervisor:
             if self._population and child.parent_id is None:
                 text, kwargs = self._population_turn(child, first_turn)
                 child.result = await child.engine.prompt(text, **kwargs)
+                if (
+                    self._violation is None
+                    and child.engine.stop_reason in VIOLATION_STOPS
+                ):
+                    self._violation = child.engine.stop_reason
             elif first_turn:
                 child.result = await child.engine.prompt(child.task)
             else:
