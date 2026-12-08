@@ -64,6 +64,9 @@ MAX_LONG_RUN_NOTES = 3
 MAX_WAIT_HELD_JOB_HINTS = 2
 # shell.completed events carry this much of the end of the output.
 COMPLETED_TAIL_BYTES = 4 * 1024
+# Peer messages, delivered at the next model call when message_delivery is "push", like a steer.
+PEER_MESSAGES = frozenset({"agent.dm", "agent.broadcast"})
+IMMEDIATE_INPUT = PEER_MESSAGES | {"steer"}
 # A peer's turn that ends on one of these ends the population episode with that stop.
 VIOLATION_STOPS = frozenset({"compaction_failed", "format_violation"})
 # Hint once per variable after this many command prefixes.
@@ -1160,7 +1163,8 @@ class SessionTreeSupervisor:
             raise RuntimeError(
                 f"agent_turns_exhausted: {target.name} made all its model calls and stopped"
             )
-        if len(target.inbox) >= MAX_INBOX_EVENTS:
+        push = self._population.message_delivery == "push"
+        if len(target.instructions if push else target.inbox) >= MAX_INBOX_EVENTS:
             raise RuntimeError(f"{target.name}'s message queue is full")
         event = self._event(
             sender,
@@ -1180,7 +1184,13 @@ class SessionTreeSupervisor:
             "reason": None,
             "answer": None,
         }
-        self._publish(target, event)
+        if push:
+            # Delivered into the recipient's conversation at its next model call.
+            self._record_event(target, event)
+            target.instructions.append(event)
+            self._wake_agent(target)
+        else:
+            self._publish(target, event)
         return event
 
     def _delivery(self, sender: _Invocation, message_id: str) -> dict:
@@ -1649,7 +1659,7 @@ class SessionTreeSupervisor:
         selected = [
             event
             for event in agent.instructions
-            if include_queue or event["type"] == "steer"
+            if include_queue or event["type"] in IMMEDIATE_INPUT
         ]
         if selected:
             self._record_event(
@@ -1663,6 +1673,8 @@ class SessionTreeSupervisor:
                 event for event in agent.instructions if event not in selected
             ]
             for event in selected:
+                if event["type"] in PEER_MESSAGES:
+                    self._mark_receipt_delivered(event)
                 self.semantic_edges.deliver_message(
                     agent.id,
                     event["source_request_id"],
@@ -2604,7 +2616,10 @@ class SessionTreeSupervisor:
                     text, agent=spawner.name, kind="brief", sender="peer"
                 )
             }
-        text = "Supervisor: new inbox events are available."
+        if any(event["type"] in PEER_MESSAGES for event in agent.instructions):
+            text = "Supervisor: new messages from peers."
+        else:
+            text = "Supervisor: new inbox events are available."
         return text, {"message_type": "supervisor_notification"}
 
     @staticmethod
