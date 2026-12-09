@@ -171,7 +171,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
     """End-to-end 3-founder swarm exercising broker, supervisor, quorum gate, and telemetry."""
     import asyncio
 
-    from test_population import _Script, _swarm
+    from test_population import _Script, _swarm, _wait_until
 
     script = _Script()
     events: dict[str, object] = {}
@@ -195,7 +195,8 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
             "board.vote", proposal_id="done", choice="approve", rationale="tests green"
         )
         assert v1["quorum_met"] is False
-        # Notify agent-2 to review and vote
+        # Wait for agent-2 to finish turn 1, then notify it to review and vote
+        await _wait_until(lambda: agent.supervisor._lookup("agent-2").status == "idle")
         await agent.op("agent.dm", agent_id="agent-2", message="please review decoder.py")
         await agent.op("board.release", key="decoder.py")
         return "agent-1 waiting"
@@ -244,6 +245,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         max_total_agents=6,
         scored_on="answer",
         message_delivery="push",
+        reminder_seconds=0,
         governance=GovernancePolicy(
             mode="democratic",
             quorum=2,
