@@ -196,7 +196,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         )
         assert v1["quorum_met"] is False
         # Notify agent-2 to review and vote
-        await agent.op("agent.dm", to="agent-2", text="please review decoder.py")
+        await agent.op("agent.dm", agent_id="agent-2", message="please review decoder.py")
         await agent.op("board.release", key="decoder.py")
         return "agent-1 waiting"
 
