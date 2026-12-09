@@ -228,10 +228,13 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
             await agent.op("board.post", topic="rule", message="Extra rule", key="r2")
         return "agent-3 done"
 
+    async def idle_done(agent):
+        return "done"
+
     script.turns = {
-        "agent-1": [agent1],
-        "agent-2": [agent2_turn1, agent2_turn2],
-        "agent-3": [agent3],
+        "agent-1": [agent1, idle_done],
+        "agent-2": [agent2_turn1, agent2_turn2, idle_done],
+        "agent-3": [agent3, idle_done],
     }
     swarm = _swarm(
         tmp_path,
