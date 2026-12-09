@@ -208,6 +208,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         return "agent-2 idle"
 
     async def agent2_turn2(agent):
+        agent.supervisor.take_instructions(agent.invocation_id)
         # Verify evidence post is visible, cast deciding quorum vote, then submit answer
         posts = await agent.op("board.read_posts", topic="evidence", since_seq=0, limit=50)
         assert any("23 passed" in p["message"] for p in posts["posts"])
