@@ -163,3 +163,103 @@ def test_broker_schemas_and_democratic_prompt() -> None:
     assert "rlm.board.claim" in prompt_txt
     assert "rlm.board.vote" in prompt_txt
     assert "quorum (2 votes" in prompt_txt
+
+
+async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
+    tmp_path: Path,
+) -> None:
+    """End-to-end 3-founder swarm exercising broker, supervisor, quorum gate, and telemetry."""
+    import asyncio
+
+    from test_population import _Script, _swarm
+
+    script = _Script()
+    events: dict[str, object] = {}
+
+    async def agent1(agent):
+        c1 = await agent.op(
+            "board.claim", key="decoder.py", ttl_s=120.0, note="fix batch bug"
+        )
+        assert c1["acquired"] is True
+        await agent.op(
+            "board.post",
+            topic="evidence",
+            message="pytest decoder: 23 passed",
+            key="decoder-tests",
+        )
+        # Premature submit before quorum MUST be rejected
+        with pytest.raises(RuntimeError, match="quorum_required"):
+            await agent.op("population.submit", text="\boxed{42}", expected_revision=0)
+        # Cast vote 1 of 2
+        v1 = await agent.op(
+            "board.vote", proposal_id="done", choice="approve", rationale="tests green"
+        )
+        assert v1["quorum_met"] is False
+        # Notify agent-2 to review and vote
+        await agent.op("agent.dm", to="agent-2", text="please review decoder.py")
+        await agent.op("board.release", key="decoder.py")
+        return "agent-1 waiting"
+
+    async def agent2_turn1(agent):
+        # Contending claim while agent-1 holds decoder.py (if it arrives first) or read evidence
+        posts = await agent.op("board.read_posts", topic="evidence", since_seq=0, limit=50)
+        events["initial_posts"] = len(posts["posts"])
+        return "agent-2 idle"
+
+    async def agent2_turn2(agent):
+        # Verify evidence post is visible, cast deciding quorum vote, then submit answer
+        posts = await agent.op("board.read_posts", topic="evidence", since_seq=0, limit=50)
+        assert any("23 passed" in p["message"] for p in posts["posts"])
+        v2 = await agent.op(
+            "board.vote", proposal_id="done", choice="approve", rationale="verified evidence"
+        )
+        assert v2["quorum_met"] is True
+        assert v2["leader"] == "approve"
+        tally = await agent.op("board.tally", proposal_id="done", quorum=2)
+        assert tally["quorum_met"] is True
+        res = await agent.op("population.submit", text="\boxed{42}", expected_revision=0)
+        assert res["revision"] == 1
+        return "submitted after quorum"
+
+    async def agent3(agent):
+        # Verify rule cap works through broker
+        await agent.op("board.post", topic="rule", message="Always claim before editing", key="r1")
+        with pytest.raises(ValueError, match="rule_cap_reached"):
+            await agent.op("board.post", topic="rule", message="Extra rule", key="r2")
+        return "agent-3 done"
+
+    script.turns = {
+        "agent-1": [agent1],
+        "agent-2": [agent2_turn1, agent2_turn2],
+        "agent-3": [agent3],
+    }
+    swarm = _swarm(
+        tmp_path,
+        script,
+        founders=3,
+        max_live_agents=6,
+        max_total_agents=6,
+        scored_on="answer",
+        governance=GovernancePolicy(
+            mode="democratic",
+            quorum=2,
+            max_rules=1,
+            evidence_only_posts=True,
+            require_quorum_for_submit=True,
+        ),
+    )
+    try:
+        result = await asyncio.wait_for(swarm.prompt("solve collaboratively"), 15)
+        snap = swarm.supervisor.population_snapshot()
+    finally:
+        await swarm.aclose()
+
+    assert result.answer == "\boxed{42}"
+    gov = snap["governance"]
+    assert gov["claims_acquired"] == 1
+    assert gov["claims_released"] == 1
+    assert gov["votes_total"] == 2
+    assert gov["quorum_passed_proposals"] == 1
+    assert gov["rules_active"] == 1
+    assert gov["rule_cap_rejections"] == 1
+    assert gov["posts_by_topic"].get("evidence") == 1
