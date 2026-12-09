@@ -189,7 +189,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         )
         # Premature submit before quorum MUST be rejected
         with pytest.raises(RuntimeError, match="quorum_required"):
-            await agent.op("population.submit", text="\boxed{42}", expected_revision=0)
+            await agent.op("population.submit", text=r"\boxed{42}", expected_revision=0)
         # Cast vote 1 of 2
         v1 = await agent.op(
             "board.vote", proposal_id="done", choice="approve", rationale="tests green"
@@ -217,7 +217,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         assert v2["leader"] == "approve"
         tally = await agent.op("board.tally", proposal_id="done", quorum=2)
         assert tally["quorum_met"] is True
-        res = await agent.op("population.submit", text="\boxed{42}", expected_revision=0)
+        res = await agent.op("population.submit", text=r"\boxed{42}", expected_revision=0)
         assert res["revision"] == 1
         return "submitted after quorum"
 
@@ -240,6 +240,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
         max_live_agents=6,
         max_total_agents=6,
         scored_on="answer",
+        message_delivery="push",
         governance=GovernancePolicy(
             mode="democratic",
             quorum=2,
@@ -254,7 +255,7 @@ async def test_democratic_swarm_end_to_end_claims_quorum_submit_and_snapshot(
     finally:
         await swarm.aclose()
 
-    assert result.answer == "\boxed{42}"
+    assert result.answer == r"\boxed{42}"
     gov = snap["governance"]
     assert gov["claims_acquired"] == 1
     assert gov["claims_released"] == 1
