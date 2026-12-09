@@ -51,6 +51,31 @@ class InvocationContext(_ConfigModel):
         return InvocationContext(depth=self.depth + 1)
 
 
+class GovernancePolicy(_ConfigModel):
+    """Institutional governance controls layered on a population's shared board."""
+
+    mode: Literal["none", "democratic"] = "none"
+    """Governance mode: "none" keeps the plain board; "democratic" adds structured
+    guidance and optional enforcement for claims, quorum voting, evidence posts and
+    rule caps."""
+    quorum: int | None = Field(default=None, gt=0)
+    """Default vote quorum for proposals and done consensus. None defaults to a strict
+    majority of founders (founders // 2 + 1)."""
+    claim_ttl_s: float = Field(default=300.0, gt=0, le=2_592_000.0)
+    """Default lease duration (seconds) for atomic board claims."""
+    max_rules: int | None = Field(default=8, gt=0)
+    """Cap on active entries posted under topic="rule" to prevent rule proliferation.
+    None disables the cap."""
+    evidence_only_posts: bool = False
+    """Restrict structured board posts to factual/institutional topics ("evidence",
+    "proposal", "rule") to limit opinion herding and information cascades."""
+    require_quorum_for_submit: bool = False
+    """Require a passing quorum vote on `done_proposal_id` (leader == "approve")
+    before population.submit accepts the episode answer."""
+    done_proposal_id: str = Field(default="done", min_length=1)
+    """Proposal ID checked when `require_quorum_for_submit` is enabled."""
+
+
 class PopulationPolicy(_ConfigModel):
     """Run a session as one episode of depth-0 peer agents instead of one root tree.
 
@@ -94,6 +119,9 @@ class PopulationPolicy(_ConfigModel):
     artifacts: tuple[str, ...] = ()
     """Final files the task scores, relative to the working directory. Agents replace
     them only through revision-checked publication (rlm.artifact.publish)."""
+    governance: GovernancePolicy | None = None
+    """Optional multi-agent governance controls (claims, quorum voting, evidence posts,
+    rule caps) on the shared board."""
 
     @field_validator("artifacts", mode="before")
     @classmethod

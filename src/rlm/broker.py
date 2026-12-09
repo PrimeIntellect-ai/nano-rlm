@@ -197,6 +197,72 @@ class BrokerBoardEditRequest(TypedDict):
     request_id: NotRequired[Annotated[str, Field(min_length=1, max_length=128)] | None]
 
 
+class BrokerBoardPostRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.post"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    topic: Annotated[str, Field(min_length=1, max_length=128)]
+    message: Annotated[str, Field(min_length=1)]
+    key: NotRequired[Annotated[str, Field(min_length=1, max_length=256)] | None]
+    metadata: NotRequired[dict[str, Any] | None]
+
+
+class BrokerBoardReadPostsRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.read_posts"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    topic: NotRequired[Annotated[str, Field(min_length=1, max_length=128)] | None]
+    since_seq: Annotated[int, Field(ge=0)]
+    limit: Annotated[int, Field(ge=1, le=500)]
+
+
+class BrokerBoardClaimRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.claim"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    key: Annotated[str, Field(min_length=1, max_length=256)]
+    ttl_s: Annotated[float, Field(gt=0, le=2_592_000.0)]
+    note: str
+
+
+class BrokerBoardReleaseRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.release"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    key: Annotated[str, Field(min_length=1, max_length=256)]
+
+
+class BrokerBoardClaimsRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.claims"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    include_expired: bool
+
+
+class BrokerBoardVoteRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.vote"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    proposal_id: Annotated[str, Field(min_length=1, max_length=256)]
+    choice: Annotated[str, Field(min_length=1, max_length=256)]
+    rationale: str
+
+
+class BrokerBoardTallyRequest(TypedDict):
+    __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
+    op: Literal["board.tally"]
+    capability: Annotated[str, Field(min_length=1)]
+    scope_id: Annotated[str, Field(min_length=1)]
+    proposal_id: Annotated[str, Field(min_length=1, max_length=256)]
+    quorum: NotRequired[Annotated[int, Field(ge=1, le=1_000_000)] | None]
+
+
 class BrokerArtifactReadRequest(TypedDict):
     __pydantic_config__ = ConfigDict(extra="forbid", strict=True)
     op: Literal["artifact.read"]
@@ -481,6 +547,13 @@ BrokerRequest = Annotated[
     | BrokerBoardSearchRequest
     | BrokerBoardAppendRequest
     | BrokerBoardEditRequest
+    | BrokerBoardPostRequest
+    | BrokerBoardReadPostsRequest
+    | BrokerBoardClaimRequest
+    | BrokerBoardReleaseRequest
+    | BrokerBoardClaimsRequest
+    | BrokerBoardVoteRequest
+    | BrokerBoardTallyRequest
     | BrokerArtifactReadRequest
     | BrokerArtifactPublishRequest
     | BrokerPopulationRequest

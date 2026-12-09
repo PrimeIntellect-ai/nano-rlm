@@ -779,6 +779,43 @@ def _population_prompt(name: str, population: dict, *, beholden: bool) -> str:
         )
     if population["allow_agent_lookup_agent_history"]:
         text += "\n" + POPULATION_HISTORY_PROMPT
+    gov = population.get("governance")
+    if isinstance(gov, dict) and gov.get("mode") == "democratic":
+        eff_q = gov.get("quorum") or (population["founders"] // 2 + 1)
+        max_rules = gov.get("max_rules")
+        rule_line = (
+            f" Keep shared rules under the cap of {max_rules} active entries under topic='rule'; "
+            "update an existing rule by key rather than adding redundant rules."
+            if max_rules
+            else ""
+        )
+        ev_line = (
+            " Structured posts are restricted to topics 'evidence', 'proposal', and 'rule': "
+            "post raw verified test outputs or file facts under topic='evidence' rather than opinions."
+            if gov.get("evidence_only_posts")
+            else " Post raw verified outputs under topic='evidence' before drawing conclusions so peers do not herd on guesses."
+        )
+        done_id = gov.get("done_proposal_id", "done")
+        done_line = (
+            f" Before calling rlm.population.submit(), reach quorum ({eff_q} votes with leader='approve') "
+            f"on proposal_id={done_id!r}."
+            if gov.get("require_quorum_for_submit")
+            else f" Before finishing, propose completion via rlm.board.vote({done_id!r}, 'approve', rationale=...) "
+            f"and check quorum ({eff_q} votes) with rlm.board.tally()."
+        )
+        text += (
+            "\n\n### Democratic governance on the shared board\n"
+            "Coordinate through structured board primitives instead of racing on free-form appends:\n"
+            f"- Atomic claims: `await rlm.board.claim(key, ttl_s={gov.get('claim_ttl_s', 300.0):g}, note=...)` "
+            "before editing a file or taking a subtask; release with `await rlm.board.release(key)` when done, "
+            "and inspect active leases with `await rlm.board.claims()`. If `acquired` is False, do not duplicate that work.\n"
+            "- Evidence and rules: `await rlm.board.post(topic, message, key=...)` and `await rlm.board.read_posts(topic=..., since_seq=0)`."
+            + ev_line
+            + rule_line
+            + "\n- Democratic voting: `await rlm.board.vote(proposal_id, choice, rationale=...)` and "
+            f"`await rlm.board.tally(proposal_id, quorum={eff_q})` to decide shared plans, rule changes, or final approval."
+            + done_line
+        )
     return text
 
 

@@ -447,7 +447,18 @@ class SessionTreeSupervisor:
         os.chmod(self._socket_path, 0o600)
         if self._population:
             root = self._invocations[self.root_id]
-            self._board = SharedBoard(root.session.dir / "board.md")
+            gov = self._population.governance
+            default_quorum = (
+                gov.quorum
+                if (gov and gov.quorum is not None)
+                else (self._population.founders // 2 + 1)
+            )
+            self._board = SharedBoard(
+                root.session.dir / "board.md",
+                max_rules=gov.max_rules if gov else None,
+                evidence_only_posts=gov.evidence_only_posts if gov else False,
+                default_quorum=default_quorum,
+            )
             for path in self._population.artifacts:
                 self._artifacts[(Path(root.cwd) / path).resolve()] = {
                     "path": path,
@@ -1302,6 +1313,15 @@ class SessionTreeSupervisor:
     ) -> dict:
         if not self._population_open:
             raise RuntimeError("population_closed: the episode answer is frozen")
+        gov = self._population.governance if self._population else None
+        if gov and gov.require_quorum_for_submit and self._board is not None:
+            t = self._board.tally(gov.done_proposal_id)
+            if not t["quorum_met"] or t["leader"] != "approve":
+                raise RuntimeError(
+                    f"quorum_required: proposal {gov.done_proposal_id!r} needs quorum "
+                    f"{t['quorum']} with leader='approve' before submitting "
+                    f"(current counts={t['counts']}, voters={t['total_voters']})"
+                )
         current = self._answer
         if expected_revision != current["revision"]:
             raise RuntimeError(
@@ -1495,16 +1515,50 @@ class SessionTreeSupervisor:
             )
         if op == "board.search":
             return board.search(request["query"], request["limit"])
+        if op == "board.read_posts":
+            return board.read_posts(
+                request.get("topic"),
+                since_seq=request["since_seq"],
+                limit=request["limit"],
+            )
+        if op == "board.claims":
+            return board.list_claims(include_expired=request["include_expired"])
+        if op == "board.tally":
+            return board.tally(request["proposal_id"], quorum=request.get("quorum"))
         if not self._population_open:
             raise RuntimeError("population_closed: the board is frozen")
         if op == "board.append":
             return board.append(agent.name, request["text"], request.get("request_id"))
-        return board.edit(
+        if op == "board.edit":
+            return board.edit(
+                agent.name,
+                request["old"],
+                request["new"],
+                request["expected_revision"],
+                request.get("request_id"),
+            )
+        if op == "board.post":
+            return board.post(
+                agent.name,
+                request["topic"],
+                request["message"],
+                key=request.get("key"),
+                metadata=request.get("metadata"),
+            )
+        if op == "board.claim":
+            return board.claim(
+                agent.name,
+                request["key"],
+                ttl_s=request["ttl_s"],
+                note=request["note"],
+            )
+        if op == "board.release":
+            return board.release(agent.name, request["key"])
+        return board.vote(
             agent.name,
-            request["old"],
-            request["new"],
-            request["expected_revision"],
-            request.get("request_id"),
+            request["proposal_id"],
+            request["choice"],
+            rationale=request["rationale"],
         )
 
     def population_snapshot(self) -> dict[str, Any]:
@@ -1521,6 +1575,7 @@ class SessionTreeSupervisor:
             **self._counters,
             "board_revision": self._board.revision if self._board else 0,
             "board_bytes": len(self._board.text.encode()) if self._board else 0,
+            "governance": self._board.governance_summary() if self._board else {},
             "answer_revision": self._answer["revision"],
             "answer_author": self._answer["author"],
             "artifacts": {
