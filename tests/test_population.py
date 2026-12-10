@@ -646,6 +646,7 @@ async def test_peers_hold_inference_permits_concurrently(tmp_path):
 
     # max_concurrent_subagents bounds each peer's own tree, not the population.
     assert all_in.is_set()
+    assert "The other founders, agent-1 and agent-3, started" in script.prompts["agent-2"][0]
 
 
 @pytest.mark.parametrize("violation", ["compaction_failed", "format_violation"])

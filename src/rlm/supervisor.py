@@ -147,6 +147,11 @@ def _message_text(message: dict) -> str:
     return text.strip()
 
 
+def _and_join(items: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 @dataclass
 class _Invocation:
     id: str
@@ -986,11 +991,18 @@ class SessionTreeSupervisor:
             raise RuntimeError("the population has already started")
         self._episode_task = task
         self._population_open = True
-        count = self._population.founders
-        for index in range(count):
+        names = [f"agent-{index + 1}" for index in range(self._population.founders)]
+        for name in names:
+            others = [other for other in names if other != name]
+            peers = (
+                f" The other founders, {_and_join(others)}, started on the same task "
+                "at the same moment."
+                if others
+                else ""
+            )
             self._create_peer(
-                f"You are agent-{index + 1}, one of {count} founders admitted at the "
-                "start of this episode. Begin work on the episode task.",
+                f"You are {name}, one of {len(names)} founders admitted at the start "
+                f"of this episode.{peers} Begin work on the episode task.",
                 None,
                 spawned_by=None,
             )
