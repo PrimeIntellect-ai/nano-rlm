@@ -332,7 +332,7 @@ async def test_dm_receipt_answers_and_a_turn_cap_death_fails_it(tmp_path):
         agent2 = supervisor._lookup("agent-2")
         answered = supervisor._delivery(sender_agent, outcomes["first"])
         failed = supervisor._delivery(sender_agent, outcomes["second"])
-        capped = supervisor.spent_agent_turns(agent2.id)
+        capped = supervisor.agent_budget_stop(agent2.id) == "max_agent_turns"
     finally:
         await swarm.aclose()
 
@@ -646,7 +646,10 @@ async def test_peers_hold_inference_permits_concurrently(tmp_path):
 
     # max_concurrent_subagents bounds each peer's own tree, not the population.
     assert all_in.is_set()
-    assert "The other founders, agent-1 and agent-3, started" in script.prompts["agent-2"][0]
+    assert (
+        "The other founders, agent-1 and agent-3, started"
+        in script.prompts["agent-2"][0]
+    )
 
 
 @pytest.mark.parametrize("violation", ["compaction_failed", "format_violation"])
@@ -772,6 +775,22 @@ async def test_an_idle_agents_job_holds_the_episode_only_for_exec_timeout(tmp_pa
         await swarm.aclose()
     assert swarm.stop_reason == "quiescent"
     assert len(script.prompts["agent-1"]) == 1
+
+
+async def test_an_agent_that_spends_its_token_budget_stops(tmp_path):
+    script = _Script()
+    swarm = _swarm(tmp_path, script, founders=1, max_agent_tokens=2, reminder_seconds=0)
+    try:
+        await asyncio.wait_for(swarm.prompt("task"), 10)
+        agent = swarm.supervisor._lookup("agent-1")
+        stop = swarm.supervisor.agent_budget_stop(agent.id)
+        capped = swarm.supervisor.population_snapshot()["agents_token_capped"]
+    finally:
+        await swarm.aclose()
+    # One scripted call spends 2 new tokens: the founder is out of budget after its first turn.
+    assert stop == "max_agent_tokens"
+    assert capped == 1
+    assert swarm.stop_reason in {"quiescent", "max_agent_tokens"}
 
 
 async def test_a_job_finishing_mid_turn_wakes_its_idle_agent(tmp_path):

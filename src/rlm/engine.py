@@ -1317,10 +1317,10 @@ class RLMEngine:
     def _spent_tree_cap(self) -> str | None:
         """The stop_reason of a spent tree budget, or None. Live supervisor totals
         cover the whole tree; without a supervisor this engine is the whole tree."""
-        if self._supervisor is not None and self._supervisor.spent_agent_turns(
-            self._invocation_id
+        if self._supervisor is not None and (
+            capped := self._supervisor.agent_budget_stop(self._invocation_id)
         ):
-            return "max_agent_turns"
+            return capped
         if self._supervisor is not None:
             turns = self._supervisor.total_turns
             tokens = self._supervisor.total_tokens

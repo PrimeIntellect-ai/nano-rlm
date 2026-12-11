@@ -69,6 +69,10 @@ PEER_MESSAGES = frozenset({"agent.dm", "agent.broadcast"})
 IMMEDIATE_INPUT = PEER_MESSAGES | {"steer"}
 # A peer's turn that ends on one of these ends the population episode with that stop.
 VIOLATION_STOPS = frozenset({"compaction_failed", "format_violation"})
+EXHAUSTED = {
+    "max_agent_turns": "agent_turns_exhausted: {name} made all its model calls and stopped",
+    "max_agent_tokens": "agent_tokens_exhausted: {name} spent all its tokens and stopped",
+}
 # Hint once per variable after this many command prefixes.
 ENV_PREFIX_HINT_AFTER = 3
 _ENV_ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
@@ -748,7 +752,7 @@ class SessionTreeSupervisor:
     def _peer_can_act(self, agent: _Invocation) -> bool:
         return (
             agent.status not in ENDED
-            and not self.spent_agent_turns(agent.id)
+            and not self.agent_budget_stop(agent.id)
             and not self._budget_exhausted(agent)
         )
 
@@ -1049,7 +1053,7 @@ class SessionTreeSupervisor:
             if (
                 agent.status == "idle"
                 and not self._budget_exhausted(agent)
-                and not self.spent_agent_turns(agent_id)
+                and not self.agent_budget_stop(agent_id)
             ):
                 holds[agent_id] = (
                     agent.idle_since + agent.runtime_config.policy.exec_timeout
@@ -1110,23 +1114,37 @@ class SessionTreeSupervisor:
                 self._wake_agent(agent)
         return fired
 
-    def all_agents_turn_capped(self) -> bool:
-        return all(self.spent_agent_turns(agent.id) for agent in self._peers())
+    def all_agents_capped(self) -> str | None:
+        """The per-agent budget that stopped every peer (``max_agent_turns`` if any peer
+        spent its calls), or None while a peer can still act."""
+        reasons = [self.agent_budget_stop(agent.id) for agent in self._peers()]
+        if not reasons or None in reasons:
+            return None
+        return "max_agent_turns" if "max_agent_turns" in reasons else "max_agent_tokens"
 
-    def spent_agent_turns(self, invocation_id: str) -> bool:
-        """The agent made all the model calls the population allows one agent."""
-        cap = self._population.max_agent_turns if self._population else None
-        return cap is not None and self._invocations[invocation_id].turns >= cap
+    def agent_budget_stop(self, invocation_id: str) -> str | None:
+        """The per-agent budget the agent spent: ``max_agent_turns`` (its model calls) or
+        ``max_agent_tokens`` (its new tokens), or None."""
+        policy = self._population
+        if policy is None:
+            return None
+        agent = self._invocations[invocation_id]
+        if policy.max_agent_turns is not None and agent.turns >= policy.max_agent_turns:
+            return "max_agent_turns"
+        if (
+            policy.max_agent_tokens is not None
+            and agent.new_tokens >= policy.max_agent_tokens
+        ):
+            return "max_agent_tokens"
+        return None
 
     def _revive(self, agent: _Invocation) -> None:
         """Give a retired agent a live slot again; its next turn starts a fresh kernel."""
         policy = self._population
         if agent.released:
             raise RuntimeError(f"{agent.name} has ended")
-        if self.spent_agent_turns(agent.id):
-            raise RuntimeError(
-                f"agent_turns_exhausted: {agent.name} made all its model calls and stopped"
-            )
+        if reason := self.agent_budget_stop(agent.id):
+            raise RuntimeError(EXHAUSTED[reason].format(name=agent.name))
         if self._used_slots() >= policy.max_live_agents:
             hint = (
                 " Its history is readable with rlm.population.history()."
@@ -1171,10 +1189,8 @@ class SessionTreeSupervisor:
             raise RuntimeError(
                 f"agent_retiring: {target.name} is releasing its slot; retry shortly"
             )
-        if self.spent_agent_turns(target.id):
-            raise RuntimeError(
-                f"agent_turns_exhausted: {target.name} made all its model calls and stopped"
-            )
+        if reason := self.agent_budget_stop(target.id):
+            raise RuntimeError(EXHAUSTED[reason].format(name=target.name))
         push = self._population.message_delivery == "push"
         if len(target.instructions if push else target.inbox) >= MAX_INBOX_EVENTS:
             raise RuntimeError(f"{target.name}'s message queue is full")
@@ -1528,7 +1544,12 @@ class SessionTreeSupervisor:
                 agent.compactions for agent in self._population_agents()
             ),
             "agents_turn_capped": sum(
-                self.spent_agent_turns(agent.id) for agent in self._population_agents()
+                self.agent_budget_stop(agent.id) == "max_agent_turns"
+                for agent in self._population_agents()
+            ),
+            "agents_token_capped": sum(
+                self.agent_budget_stop(agent.id) == "max_agent_tokens"
+                for agent in self._population_agents()
             ),
             **self._counters,
             "board_revision": self._board.revision if self._board else 0,
@@ -1609,8 +1630,8 @@ class SessionTreeSupervisor:
         if self._budget_exhausted(agent):
             self._fail_instructions(agent, "tree_budget_exhausted")
             return
-        if self.spent_agent_turns(agent.id):
-            self._fail_instructions(agent, "agent_turns_exhausted")
+        if reason := self.agent_budget_stop(agent.id):
+            self._fail_instructions(agent, EXHAUSTED[reason].split(":")[0])
             return
         agent.done.clear()
         agent.status = "starting"
