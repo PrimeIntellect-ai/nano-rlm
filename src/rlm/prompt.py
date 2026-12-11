@@ -48,11 +48,12 @@ PROJECT_ENV_PROMPT = (
     "never import project modules there. Everything that executes project code "
     "(tests, repros, imports) goes through bash with the project's interpreter."
 )
-IPYTHON_CONTROL_PROMPT = (
+IPYTHON_CONTROL_BASE_PROMPT = (
     "Use `rlm.shell.run` for Bash; `yield_after=` is how long it waits before yielding a handle (0 = at once) and "
     "`await job.result()` collects any job. Use `rlm.services.start` for a server or daemon that must keep "
-    "running after you finish. " + PROJECT_ENV_PROMPT
+    "running after you finish."
 )
+IPYTHON_CONTROL_PROMPT = IPYTHON_CONTROL_BASE_PROMPT + " " + PROJECT_ENV_PROMPT
 KERNEL_PREINSTALLED_PROMPT = (
     "Pre-installed in the kernel venv: " + ", ".join(BASE_TOOLKIT) + "."
 )
@@ -394,6 +395,7 @@ def build_system_prompt(
     allow_git: bool,
     vision: bool = False,
     network_guidance: bool = True,
+    isolated_kernel_env: bool = True,
     active_tools: list[BuiltinTool],
     shell_skills: list[str] | None = None,
     skill_docs: list["SkillDoc"] | None = None,
@@ -402,21 +404,85 @@ def build_system_prompt(
     agent_info: dict | None = None,
     mcp_servers: list[dict] | None = None,
 ) -> str:
-    """Compose task instructions with the guide for this agent's actual runtime."""
+    """Compose task instructions with static runtime guidance first (for KV prefix caching)
+    and per-session dynamic agent context at the tail."""
     has_ipython = _has_tool(active_tools, "ipython")
     can_delegate = has_ipython and allow_recursion
+    has_mcp = has_ipython and any(
+        server["tool_count"] > 0 for server in mcp_servers or []
+    )
     parts = [
         task_instructions
         if task_instructions is not None
         else "You are an agent. Complete the user's task using the available tools."
     ]
-    if extra_instructions:
-        parts.append(extra_instructions)
-    if has_ipython and any(server["tool_count"] > 0 for server in mcp_servers or []):
+    parts.append(
+        "Available native tools: "
+        + ", ".join(
+            [tool.name for tool in active_tools] + (["wait"] if has_ipython else [])
+        )
+        + ". Call at most one native tool per model step."
+    )
+    if has_ipython:
+        parts.extend(
+            [
+                RUNTIME_PROMPT,
+                HISTORY_PROMPT,
+                IPYTHON_CONTROL_PROMPT
+                if isolated_kernel_env
+                else IPYTHON_CONTROL_BASE_PROMPT,
+                KERNEL_PACKAGES_PROMPT
+                if network_guidance
+                else KERNEL_PREINSTALLED_PROMPT,
+            ]
+        )
+        if vision:
+            parts.append(VISION_PROMPT)
+        if can_delegate:
+            parts.append(AGENT_PROMPT)
+        else:
+            parts.append(
+                "Delegation is disabled at this depth. Work directly with your available tools."
+            )
+    if _has_tool(active_tools, "bash"):
+        parts.append(
+            "The native bash tool executes a command to completion or timeout and returns text. It does not return a background-job handle."
+        )
+    if _has_tool(active_tools, "edit"):
+        parts.append(
+            "Use the native edit tool for exact single-occurrence string replacement; its schema describes the arguments."
+        )
+    if has_mcp:
         parts.append(MCP_DISCOVERY_PROMPT)
-        parts.append("MCP servers: " + json.dumps(mcp_servers))
     if can_delegate and delegation_prompt:
         parts.append(DELEGATION_PROMPT)
+    if extra_instructions:
+        parts.append(extra_instructions)
+    if skill_docs:
+        parts.append(_skill_docs_prompt(skill_docs))
+    shell_skill_set = set(shell_skills or [])
+    if installed_skills and has_ipython:
+        parts.append(
+            "Python tools (pre-imported): "
+            + ", ".join(f"`{name}`" for name in installed_skills)
+            + ". Each is async; use help(tool) for its signature."
+        )
+        for name in installed_skills:
+            if guidance := _builtin_skill_prompt(name, active_tools):
+                parts.append(guidance)
+    if shell_skill_set and (has_ipython or _has_tool(active_tools, "bash")):
+        parts.append(
+            "Shell-enabled Python tools: "
+            + ", ".join(f"`{name}`" for name in sorted(shell_skill_set))
+            + ". Discover CLI usage with `<tool> --help`. Other listed Python tools are IPython-only."
+        )
+    if _should_include_git_history_guard(active_tools, allow_git):
+        parts.append(
+            GIT_HISTORY_GUARD_PROMPT
+            if network_guidance
+            else OFFLINE_GIT_HISTORY_GUARD_PROMPT
+        )
+    # Per-session dynamic context stays at the tail so static prefixes stay cache-shared.
     parts.append("## Agent context")
     if agent_info:
         parts.append(
@@ -444,38 +510,7 @@ def build_system_prompt(
         parts.append(
             "You are the root agent. A final answer returns control to the caller. Do not claim completion while required work remains pending."
         )
-    parts.extend(
-        [
-            f"Working directory: {cwd}",
-            f"Conversation log: {session_dir or '$RLM_SESSION_DIR'}/messages.jsonl",
-        ]
-    )
-    parts.append(
-        "Available native tools: "
-        + ", ".join(
-            [tool.name for tool in active_tools] + (["wait"] if has_ipython else [])
-        )
-        + ". Call at most one native tool per model step."
-    )
     if has_ipython:
-        parts.extend(
-            [
-                RUNTIME_PROMPT,
-                HISTORY_PROMPT,
-                IPYTHON_CONTROL_PROMPT,
-                KERNEL_PACKAGES_PROMPT
-                if network_guidance
-                else KERNEL_PREINSTALLED_PROMPT,
-            ]
-        )
-        if vision:
-            parts.append(VISION_PROMPT)
-        if can_delegate:
-            parts.append(AGENT_PROMPT)
-        else:
-            parts.append(
-                "Delegation is disabled at this depth. Work directly with your available tools."
-            )
         if depth > 0:
             parts.append(
                 "Your final answer is your deliverable: it reaches your parent automatically as an `agent.completed` event and through `result()`. You finish by replying without calling any tool; that reply is your final answer, so put the complete report there. Do not send the final report with `await rlm.agent.send_to_parent(message)`; use it only for interim findings, blockers or questions while you are still working. It returns an event ID and your parent chooses when to read it. Parent instructions are pushed automatically: queued input at an answer/wait boundary, steering at the next model/tool boundary. You cannot steer your parent or message siblings. If you have children, their reports enter your own pull-based inbox in the same way."
@@ -484,38 +519,14 @@ def build_system_prompt(
             parts.append(
                 "You have no parent: rlm.agent.send_to_parent is unavailable. Child reports arrive as agent.message inbox events; read their content when useful."
             )
-    if _has_tool(active_tools, "bash"):
-        parts.append(
-            "The native bash tool executes a command to completion or timeout and returns text. It does not return a background-job handle."
-        )
-    if _has_tool(active_tools, "edit"):
-        parts.append(
-            "Use the native edit tool for exact single-occurrence string replacement; its schema describes the arguments."
-        )
-    if skill_docs:
-        parts.append(_skill_docs_prompt(skill_docs))
-    shell_skill_set = set(shell_skills or [])
-    if installed_skills and has_ipython:
-        parts.append(
-            "Python tools (pre-imported): "
-            + ", ".join(f"`{name}`" for name in installed_skills)
-            + ". Each is async; use help(tool) for its signature."
-        )
-        for name in installed_skills:
-            if guidance := _builtin_skill_prompt(name, active_tools):
-                parts.append(guidance)
-    if shell_skill_set and (has_ipython or _has_tool(active_tools, "bash")):
-        parts.append(
-            "Shell-enabled Python tools: "
-            + ", ".join(f"`{name}`" for name in sorted(shell_skill_set))
-            + ". Discover CLI usage with `<tool> --help`. Other listed Python tools are IPython-only."
-        )
-    if _should_include_git_history_guard(active_tools, allow_git):
-        parts.append(
-            GIT_HISTORY_GUARD_PROMPT
-            if network_guidance
-            else OFFLINE_GIT_HISTORY_GUARD_PROMPT
-        )
+    parts.extend(
+        [
+            f"Working directory: {cwd}",
+            f"Conversation log: {session_dir or '$RLM_SESSION_DIR'}/messages.jsonl",
+        ]
+    )
+    if has_mcp:
+        parts.append("MCP servers: " + json.dumps(mcp_servers))
     return "\n\n".join(parts)
 
 

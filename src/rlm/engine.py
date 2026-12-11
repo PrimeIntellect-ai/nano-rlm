@@ -52,6 +52,7 @@ from rlm.supervisor import SessionTreeSupervisor
 from rlm.tools import (
     SKILLS_DIR,
     BuiltinTool,
+    CPythonREPL,
     IPythonREPL,
     ToolContext,
     ToolOutcome,
@@ -612,8 +613,16 @@ class RLMEngine:
                     self._owns_supervisor = False
                 raise
 
-        repl_type = IPythonREPL
-        repl_options = {}
+        kernel_backend = self.runtime_config.policy.kernel_backend
+        if (
+            kernel_backend == "ipython"
+            and os.environ.get("RLM_KERNEL_BACKEND") == "cpython"
+        ):
+            kernel_backend = "cpython"
+        repl_type: type[IPythonREPL] = (
+            CPythonREPL if kernel_backend == "cpython" else IPythonREPL
+        )
+        repl_options: dict[str, Any] = {}
         if self.runtime_config.split_execution:
             from rlm.execution import RemoteREPL
 
@@ -621,6 +630,7 @@ class RLMEngine:
             repl_options["command"] = self.runtime_config.execution_command
             repl_options["tcp"] = self.runtime_config.execution_tcp
             repl_options["tools"] = [tool.name for tool in self._active_tools]
+            repl_options["kernel_backend"] = kernel_backend
         self._repl = repl_type(
             **repl_options,
             cwd=self.cwd,
@@ -1664,6 +1674,7 @@ class RLMEngine:
             allow_git=self.allow_git,
             vision=self.vision,
             network_guidance=self.network_guidance,
+            isolated_kernel_env=self.runtime_config.policy.isolated_kernel_env,
             active_tools=active_tools,
             shell_skills=get_installed_skills(),
             skill_docs=discover_skill_docs(SKILLS_DIR) if SKILLS_DIR else [],

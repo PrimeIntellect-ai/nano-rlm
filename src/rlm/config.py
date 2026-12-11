@@ -7,6 +7,8 @@ in-memory via ``model_copy``. There is no environment-variable resolution.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rlm.network import NetworkBlocklist
@@ -107,6 +109,12 @@ class ExecutionPolicy(_ConfigModel):
     """Include prompt guidance that assumes outbound network access (installing extra
     kernel packages, the online-solutions clause of the Git guard). Disable it for
     boxes with no network."""
+    isolated_kernel_env: bool = True
+    """Include prompt guidance warning that the kernel venv lacks project packages.
+    Disable when the task packages live directly in the kernel venv."""
+    kernel_backend: Literal["ipython", "cpython"] = "ipython"
+    """Persistent Python REPL backend: 'ipython' (Jupyter/ipykernel) or 'cpython'
+    (pure-stdlib subprocess with native top-level await and lower idle RSS)."""
 
 
 class TcpExecutionConfig(_ConfigModel):

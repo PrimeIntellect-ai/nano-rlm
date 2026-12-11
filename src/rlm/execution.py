@@ -25,6 +25,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from rlm.broker import BrokerEndpoint
+from rlm.tools.cpython import CPythonREPL
 from rlm.tools.ipython import IPythonREPL, build_kernel_env
 from rlm.tools.base import ToolContext, ToolOutcome
 from rlm.tools.output import OutputSize
@@ -170,6 +171,7 @@ class RemoteREPL(IPythonREPL):
         tcp=None,
         transport: ExecutionTransport | None = None,
         tools=("ipython",),
+        kernel_backend: str | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -177,6 +179,7 @@ class RemoteREPL(IPythonREPL):
             raise ValueError("choose one execution transport")
         validate_tools(tools)
         self.tools = list(tools)
+        self.kernel_backend = kernel_backend
         self.transport = transport or (
             TcpTransport(tcp) if tcp else StdioTransport(command)
         )
@@ -233,6 +236,7 @@ class RemoteREPL(IPythonREPL):
                 "max_depth": self.max_depth,
                 "exec_timeout": self.exec_timeout,
                 "allow_git": self.allow_git,
+                "kernel_backend": self.kernel_backend,
                 "capability": self.broker_endpoint.capability
                 if self.broker_endpoint
                 else None,
@@ -364,6 +368,9 @@ class _Worker:
                     raise ValueError("invalid generated skill name")
                 (self.session_dir / name).write_text(source)
             capability = params.pop("capability")
+            kernel_backend = params.pop("kernel_backend", None) or os.environ.get(
+                "RLM_KERNEL_BACKEND", "ipython"
+            )
             endpoint = None
             if capability:
                 path = str(self.session_dir / "broker.sock")
@@ -372,7 +379,8 @@ class _Worker:
                 self.listener.listen(32)
                 threading.Thread(target=self._accept, daemon=True).start()
                 endpoint = BrokerEndpoint(path, capability)
-            self.repl = IPythonREPL(
+            repl_cls = CPythonREPL if kernel_backend == "cpython" else IPythonREPL
+            self.repl = repl_cls(
                 session=SimpleNamespace(dir=self.session_dir),
                 broker_endpoint=endpoint,
                 **params,

@@ -37,7 +37,7 @@ def sniff_mime(data: bytes) -> str | None:
 
 def attach_image(path: str | Path, *paths: str | Path) -> None:
     """Show one or more image files together (up to 10 MiB total per tool call)."""
-    from IPython.display import display
+    from rlm.display import emit
 
     remaining = MAX_IMAGE_BYTES_PER_CALL
     images = []
@@ -54,10 +54,9 @@ def attach_image(path: str | Path, *paths: str | Path) -> None:
         remaining -= len(data)
 
     for source, mime, data in images:
-        display(
+        emit(
             {mime: base64.b64encode(data).decode()},
             metadata={mime: {"path": str(source)}},
-            raw=True,
         )
 
 

@@ -494,10 +494,10 @@ async def call_skill(capability: str, arguments: dict[str, Any]) -> str:
     )
     result = response.get("result")
     if isinstance(result, dict) and set(result) == {"text", "images"}:
-        from IPython.display import display
+        from rlm.display import emit
 
         for image in result["images"]:
-            display({image["mime"]: image["data"]}, raw=True)
+            emit({image["mime"]: image["data"]})
         result = result["text"]
     if not isinstance(result, str):
         raise RuntimeError("invalid skill response from RLM supervisor")
