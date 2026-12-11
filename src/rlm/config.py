@@ -93,8 +93,8 @@ class PopulationPolicy(_ConfigModel):
     for good. None = no per-agent limit (the tree budgets still apply)."""
     max_agent_tokens: int | None = Field(default=None, gt=0)
     """New tokens (completion plus uncached prompt) one agent's model calls may spend over
-    the episode, compaction calls aside; an agent that reaches it stops for good. None = no
-    per-agent limit (the tree budgets still apply)."""
+    the episode, compaction calls aside; an agent that reaches it stops for good. Agents are
+    not told the budget. None = no per-agent limit (the tree budgets still apply)."""
     artifacts: tuple[str, ...] = ()
     """Final files the task scores, relative to the working directory. Agents replace
     them only through revision-checked publication (rlm.artifact.publish)."""

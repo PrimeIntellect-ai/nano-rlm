@@ -748,23 +748,13 @@ def _population_prompt(name: str, population: dict, *, beholden: bool) -> str:
         if population["founder"]
         else f"You were spawned by {population['spawned_by']}, whose brief is your first message."
     )
-    caps = [
-        *(
-            [f"make at most {population['max_agent_turns']} model calls"]
-            if population["max_agent_turns"]
-            else []
-        ),
-        *(
-            [f"spend at most {population['max_agent_tokens']:,} new tokens"]
-            if population.get("max_agent_tokens")
-            else []
-        ),
-    ]
+    turn_cap = population["max_agent_turns"]
     text = POPULATION_PROMPT.format(
         name=name,
         origin=origin,
-        turn_cap=f" Each agent may {' and '.join(caps)} over the episode; after that it stops for good."
-        if caps
+        turn_cap=f" Each agent may make at most {turn_cap} model calls over the episode; "
+        "after that it stops for good."
+        if turn_cap
         else "",
         output=POPULATION_WORKSPACE_PROMPT
         if population["scored_on"] == "workspace"
