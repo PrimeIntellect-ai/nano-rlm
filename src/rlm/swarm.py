@@ -153,8 +153,8 @@ class Swarm:
             and self.supervisor.total_turns >= policy.max_total_turns
         ):
             return "max_total_turns"
-        if self.supervisor.all_agents_turn_capped():
-            return "max_agent_turns"
+        if capped := self.supervisor.all_agents_capped():
+            return capped
         counts = self.supervisor.population_counts()
         if counts["ended"] == counts["admitted"]:
             return "extinct"
