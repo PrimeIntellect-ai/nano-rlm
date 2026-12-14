@@ -503,7 +503,9 @@ def test_runtime_event_and_agent_input_delimiters():
     message, provenance = agent_input("do x", agent="abc", kind="steer")
     assert (
         message["content"]
-        == '<agent_input from="parent" agent="abc" kind="steer">\ndo x\n</agent_input>'
+        == '<agent_input from="parent" agent="abc" kind="steer">\n'
+        "[System message: a steering message from abc, the AI agent that spawned you. It is not from the user.]\n"
+        "do x\n</agent_input>"
     )
     assert provenance == {
         "source": "agent",
