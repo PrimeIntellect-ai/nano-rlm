@@ -5,7 +5,7 @@ provenance for conversion to chat templates with distinct roles.
 
     <runtime_event kind="notice" unread="2" hints="env-prefix">...</runtime_event>
     <agent_input from="parent" agent="a1b2c3" kind="instruction">...</agent_input>
-    <agent_input from="peer" agent="agent-2" kind="brief">...</agent_input>
+    <agent_input from="peer" agent="agent-2" kind="brief">[System message: ...]\n...</agent_input>
 
 The human task prompt is never wrapped. Tool output keeps its own role.
 """
@@ -55,6 +55,21 @@ def agent_input(
         provenance["agent"] = agent
     content = (
         f'<{AGENT_INPUT} from="{sender}"{_attrs({"agent": agent, "kind": kind})}>\n'
-        f"{text}\n</{AGENT_INPUT}>"
+        f"{origin_line(agent, kind, sender)}\n{text}\n</{AGENT_INPUT}>"
     )
     return {"role": "user", "content": content}, provenance
+
+
+_WHAT = {"dm": "a direct message", "broadcast": "a broadcast", "brief": "your brief",
+         "instruction": "an instruction", "steer": "a steering message"}
+
+
+def origin_line(agent: str | None, kind: str, sender: str) -> str:
+    """The first line of an agent_input: these messages share the user role with the task, so say plainly that this
+    one is a system message relaying another AI agent, not the user."""
+    who = agent or "another agent"
+    if sender == "peer" and kind != "brief":
+        source = f"{who}, another AI agent in this episode"
+    else:
+        source = f"{who}, the AI agent that spawned you"
+    return f"[System message: {_WHAT.get(kind, 'a message')} from {source}. It is not from the user.]"
