@@ -218,3 +218,20 @@ def test_fetch_html_to_text_strips_markup():
     out = html_to_text(html)
     assert "Hello & world" in out and "Line2" in out
     assert "bad()" not in out and "<" not in out
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("example.com/a", "https://example.com/a"),
+        ("http://example.com/a", "http://example.com/a"),
+        ("https://example.com/a", "https://example.com/a"),
+        ("HTTPS://example.com/a", "HTTPS://example.com/a"),
+        ("HTTP://example.com/a", "HTTP://example.com/a"),
+        ("HttpS://example.com/a", "HttpS://example.com/a"),
+    ],
+)
+def test_fetch_normalize_url_scheme_case_insensitive(url, expected):
+    from rlm.skills.fetch import normalize_url
+
+    assert normalize_url(url) == expected
