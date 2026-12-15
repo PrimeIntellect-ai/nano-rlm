@@ -1654,6 +1654,9 @@ class RLMEngine:
         return getattr(self._repl, "session_dir", None) or str(self.session.dir)
 
     def _load_system_prompt(self, active_tools: list[BuiltinTool]) -> str:
+        override = self.runtime_config.system_prompt_override
+        if self.depth == 0 and override is not None:
+            return override
         return build_system_prompt(
             self.cwd,
             discover_skills(self.session.dir),
