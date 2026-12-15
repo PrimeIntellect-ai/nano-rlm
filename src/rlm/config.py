@@ -7,7 +7,14 @@ in-memory via ``model_copy``. There is no environment-variable resolution.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from rlm.network import NetworkBlocklist
 from rlm.semantic import ACP_EXTENSION_HEADER_NAMES
@@ -126,6 +133,8 @@ class RuntimeConfig(_ConfigModel):
     policy: ExecutionPolicy
     system_prompt_path: str | None = None
     append_to_system_prompt: str | None = None
+    system_prompt_override: str | None = None
+    """Complete root system message. Children still get their own runtime guide."""
     subagent_append_to_system_prompt: str | None = None
     leaf_append_to_system_prompt: str | None = None
     skills: tuple[str, ...] = ()
@@ -142,6 +151,22 @@ class RuntimeConfig(_ConfigModel):
     """Backend of the ``search`` skill; ``search_api_key`` is this provider's key."""
     network_block: NetworkBlocklist = ()
     """Search-result destination rules shared by every agent in the session tree."""
+
+    @field_validator("system_prompt_override")
+    @classmethod
+    def _validate_system_prompt(
+        cls, value: str | None, info: ValidationInfo
+    ) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("system_prompt_override must contain non-whitespace text")
+        for key in ("system_prompt_path", "append_to_system_prompt"):
+            if info.data.get(key) is not None:
+                raise ValueError(
+                    f"system_prompt_override cannot be combined with {key}"
+                )
+        return value
 
     @model_validator(mode="after")
     def _validate_execution(self):
