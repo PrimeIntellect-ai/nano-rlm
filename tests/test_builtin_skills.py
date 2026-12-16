@@ -38,6 +38,15 @@ async def test_edit_requires_exactly_one_occurrence(tmp_path):
     assert f.read_text() == "x x"
 
 
+async def test_edit_keeps_crlf_line_endings(tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_bytes(b"one\r\ntwo\r\nthree\r\n")
+    await edit(path=str(f), old_str="two", new_str="2")
+    assert f.read_bytes() == b"one\r\n2\r\nthree\r\n"
+    await edit(path=str(f), old_str="one\n2", new_str="1\ntwo\nand a half")
+    assert f.read_bytes() == b"1\r\ntwo\r\nand a half\r\nthree\r\n"
+
+
 async def test_edit_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         await edit(path=str(tmp_path / "nope.txt"), old_str="a", new_str="b")

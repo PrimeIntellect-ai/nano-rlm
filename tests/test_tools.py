@@ -191,6 +191,19 @@ def test_edit_tool_resolves_relative_path_against_cwd(tmp_path):
     assert (tmp_path / "f.txt").read_text() == "goodbye world"
 
 
+def test_edit_tool_keeps_crlf_line_endings(tmp_path):
+    from rlm.tools.bash import EditTool
+
+    path = tmp_path / "f.txt"
+    path.write_bytes(b"one\r\ntwo\r\nthree\r\n")
+    out = EditTool().execute(
+        {"path": "f.txt", "old_str": "one\ntwo", "new_str": "1\n2"},
+        _tool_ctx(cwd=str(tmp_path)),
+    )
+    assert "Edited" in out.content
+    assert path.read_bytes() == b"1\r\n2\r\nthree\r\n"
+
+
 def test_bash_tool_honors_explicit_allow_git(monkeypatch):
     from rlm.tools.bash import BashTool
 
