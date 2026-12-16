@@ -30,7 +30,7 @@ The contract's `skills` list pre-imports these into the kernel by name:
 | Name | Call |
 |---|---|
 | `bash` | `await bash("...")`: the `bash` tool's semantics from a cell |
-| `edit` | `await edit(path=..., old_str=..., new_str=...)`: a single-occurrence replacement |
+| `edit` | `await edit(path=..., old_str=..., new_str=...)`: a single-occurrence replacement that keeps the file's CRLF or LF line endings |
 | `fetch` | `await fetch(url=...)`: a URL as cleaned text |
 | `search` | `await search(query=...)`: web search through Serper or You.com Eco Search (`search_provider`), returning titles, URLs and snippets |
 

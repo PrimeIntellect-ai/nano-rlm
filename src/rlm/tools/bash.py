@@ -23,6 +23,7 @@ import subprocess
 from threading import Event, Thread
 from typing import Any
 
+from rlm.skills.edit import replace_once
 from rlm.tools.base import ToolContext, ToolOutcome
 from rlm.tools.git_block import find_blocked_command, refusal
 from rlm.tools.output import OUTPUT_KEEP_BYTES, OutputCapture, OutputSize
@@ -258,15 +259,17 @@ class EditTool:
         if context.cwd and not os.path.isabs(path):
             path = os.path.join(context.cwd, path)
         try:
-            text = open(path, encoding="utf-8").read()
+            with open(path, encoding="utf-8", newline="") as stream:
+                text = stream.read()
         except OSError as e:
             return ToolOutcome(content=f"Error: cannot read {path}: {e}")
-        count = text.count(old)
+        count, edited = replace_once(text, old, new)
         if count == 0:
             return ToolOutcome(content=f"Error: old_str not found in {path}")
         if count > 1:
             return ToolOutcome(
                 content=f"Error: old_str occurs {count} times in {path}; must be unique"
             )
-        open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
+        with open(path, "w", encoding="utf-8", newline="") as stream:
+            stream.write(edited)
         return ToolOutcome(content=f"Edited {path} (1 replacement).")
