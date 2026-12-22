@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import sys
+import traceback
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from typing import Annotated, Any
@@ -391,6 +395,31 @@ class RLMACPAgent(Agent):
                 )
             except Exception as exc:
                 state.last_stop_reason = "error"
+                body = getattr(exc, "body", None)
+                if isinstance(body, dict) and isinstance(body.get("error"), dict):
+                    body = body["error"]
+                message = body.get("message", "") if isinstance(body, dict) else ""
+                if not isinstance(message, str):
+                    message = ""
+                for key in ("PRIME_API_KEY", "PRIME_TEAM_ID"):
+                    if secret := os.environ.get(key):
+                        message = message.replace(secret, "[redacted]")
+                message = re.sub(
+                    r"(?i)(?:bearer\s+|sk[-_]|prime[-_])[-a-z0-9_.+/=]{8,}",
+                    "[redacted]",
+                    message,
+                )
+                frames = [
+                    f"{frame.filename.rsplit('/', 1)[-1]}:{frame.lineno}:{frame.name}"
+                    for frame in traceback.extract_tb(exc.__traceback__)
+                ]
+                print(
+                    f"E2E_DIAG exception={type(exc).__name__} "
+                    f"status={getattr(exc, 'status_code', None)} "
+                    f"provider_message={message[:500]!r} frames={frames[-10:]!r}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 if isinstance(exc, ModelTransportError):
                     raise RequestError.internal_error(
                         {

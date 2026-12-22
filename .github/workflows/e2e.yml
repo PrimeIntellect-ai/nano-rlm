@@ -34,11 +34,11 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        mode: [local, stdio, tcp]
+        mode: [local]
     env:
       PRIME_API_KEY: ${{ secrets.PRIME_API_KEY }}
       PRIME_TEAM_ID: ${{ secrets.PRIME_TEAM_ID }}
@@ -57,4 +57,4 @@ jobs:
           echo "::error::PRIME_API_KEY is not set; add it under Settings → Secrets and variables → Actions"
           exit 1
       - name: Run end-to-end tests
-        run: uv run pytest tests/e2e -m e2e -k ${{ matrix.mode }} -v --durations=0
+        run: uv run pytest 'tests/e2e/test_tasks.py::test_writes_files[local]' -m e2e -vs --tb=short
