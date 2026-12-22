@@ -22,6 +22,7 @@ The agent accepts text prompts, and stdio or streamable-HTTP MCP servers (with H
 | `provider` | object | `base_url`, `api_key`, `headers`, `max_retries` (default 5). `Idempotency-Key`, `x-stainless-retry-count` and the ACP tracing headers are reserved |
 | `policy` | object | Budgets, recursion, compaction and timeouts, see [Policy](#policy). Omitted fields take their defaults |
 | `system_prompt_path` | string or null | A file whose instructions replace the default task role |
+| `system_prompt_override` | string or null | Optional complete root system message, supplied as text. Leave `system_prompt_path` and `append_to_system_prompt` null when using it. |
 | `append_to_system_prompt` | string or null | Instructions appended for every agent |
 | `subagent_append_to_system_prompt` | string or null | Override for sub-agents that can still recurse |
 | `leaf_append_to_system_prompt` | string or null | Override for agents at `max_depth` |
@@ -34,6 +35,8 @@ The agent accepts text prompts, and stdio or streamable-HTTP MCP servers (with H
 | `execution_command` | list or null | A trusted argv starting `python -m rlm.execution`, for [split execution](split-execution.md) over stdio |
 | `execution_cwd` | string or null | The tools' working directory in split execution |
 | `execution_tcp` | object or null | `host`, `port` and `token` of a worker for split execution over TCP |
+
+To own the root prompt, read a trusted file such as `SYSTEM.md` in the caller and send its contents as `system_prompt_override`. The text must contain at least one non-whitespace character. The engine preserves the text exactly and skips the generated role, runtime guide, skill list and policy reminders. Include any instructions the model needs in that file. Tool schemas, execution policies and user messages are unchanged. Children still receive the generated guide and their configured subagent or leaf instructions.
 
 Recursive children inherit their parent's configuration in memory, one level deeper; nothing is re-read.
 

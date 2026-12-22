@@ -21,6 +21,7 @@ from rlm.acp import (
     RUNTIME_METADATA_KEY,
     SESSION_METADATA_KEY,
     RLMACPAgent,
+    _runtime_config,
 )
 from rlm.engine import RLMEngine
 from rlm.history import History
@@ -836,6 +837,57 @@ async def test_acp_failed_session_creation_closes_session(monkeypatch, tmp_path)
 
     assert session._msg_file.closed is True
     assert agent._sessions == {}
+
+
+async def test_system_prompt_override_reaches_root_verbatim(session):
+    text = "  Custom instructions — α\n\nKeep {braces} intact.\n"
+    config, _ = _runtime_config(_runtime_metadata(system_prompt_override=text))
+    client = DummyClient([DummyMessage(content="ok")])
+    engine = RLMEngine(
+        client=client,  # type: ignore[arg-type]
+        session=session,
+        runtime_config=config,
+    )
+    try:
+        await engine.prompt("hello")
+    finally:
+        await engine.aclose()
+    messages = client.calls[0]["messages"]
+    assert messages[0] == {"role": "system", "content": text}
+    assert messages[1]["content"] == "hello"
+    assert client.calls[0]["tools"]
+
+
+def test_system_prompt_override_leaves_children_on_generated_prompt(session):
+    meta = _runtime_metadata(
+        system_prompt_override="root only",
+        policy={"max_depth": 1},
+        leaf_append_to_system_prompt="leaf instructions",
+    )
+    config, _ = _runtime_config(meta)
+    child = config.model_copy(update={"invocation": InvocationContext(depth=1)})
+    engine = RLMEngine(
+        client=DummyClient([]),  # type: ignore[arg-type]
+        session=session,
+        runtime_config=child,
+    )
+    prompt = engine._load_system_prompt([])
+    assert "root only" not in prompt
+    assert "leaf instructions" in prompt
+    assert "You are a sub-agent" in prompt
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"system_prompt_override": "  "},
+        {"system_prompt_override": "custom", "system_prompt_path": "SYSTEM.md"},
+        {"system_prompt_override": "custom", "append_to_system_prompt": "append"},
+    ],
+)
+def test_invalid_system_prompt_override(fields):
+    with pytest.raises(RequestError):
+        _runtime_config(_runtime_metadata(**fields))
 
 
 async def test_acp_requires_runtime_metadata(tmp_path):

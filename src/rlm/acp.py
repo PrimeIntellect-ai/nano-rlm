@@ -81,6 +81,7 @@ class _RuntimeMetadata(_ContractModel):
     provider: ProviderConfig
     policy: ExecutionPolicy
     system_prompt_path: str | None
+    system_prompt_override: str | None = None
     append_to_system_prompt: str | None
     subagent_append_to_system_prompt: str | None = None
     leaf_append_to_system_prompt: str | None = None
@@ -214,6 +215,7 @@ def _runtime_config(meta_kwargs: Any) -> tuple[RuntimeConfig, str]:
                 invocation=InvocationContext(),
                 policy=payload.policy,
                 system_prompt_path=payload.system_prompt_path,
+                system_prompt_override=payload.system_prompt_override,
                 append_to_system_prompt=payload.append_to_system_prompt,
                 subagent_append_to_system_prompt=payload.subagent_append_to_system_prompt,
                 leaf_append_to_system_prompt=payload.leaf_append_to_system_prompt,
