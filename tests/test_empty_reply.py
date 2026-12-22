@@ -1,5 +1,8 @@
+import pytest
+
 from conftest import DummyClient, DummyMessage, DummyToolCall, make_runtime_config
 
+from rlm.config import ExecutionPolicy
 from rlm.engine import (
     EMPTY_REPLY_NUDGE,
     MAX_EMPTY_REPLY_NUDGES,
@@ -123,3 +126,27 @@ async def test_plan_like_reply_budget_is_one_per_stretch(session):
     result = await engine.run("add")
     assert result.answer == "Let me look at the tests:"
     assert len(client.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("content", "stop_reason"),
+    [("", "format_violation"), ("Let me check the exports:", "done")],
+)
+async def test_training_mode_ends_without_a_continuation_nudge(
+    session, content, stop_reason
+):
+    client = DummyClient([DummyMessage(content=content)])
+    engine = RLMEngine(
+        client=client,  # type: ignore[arg-type]
+        session=session,
+        runtime_config=make_runtime_config(
+            policy=ExecutionPolicy(max_depth=0, training_mode=True)
+        ),
+    )
+    try:
+        result = await engine.prompt("task")
+        assert result.answer == content
+        assert engine.stop_reason == stop_reason
+        assert len(client.calls) == 1
+    finally:
+        await engine.aclose()

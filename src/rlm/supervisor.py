@@ -692,10 +692,9 @@ class SessionTreeSupervisor:
         if agent is not None:
             self._hint(agent, tag, text)
 
-    @staticmethod
-    def _hint(agent: _Invocation, tag: str, text: str) -> None:
-        """Queue a tagged one-line hint for the agent's next turn unless the tag is muted."""
-        if tag in agent.muted_hints:
+    def _hint(self, agent: _Invocation, tag: str, text: str) -> None:
+        """Queue optional coaching for the agent's next turn."""
+        if self._root_config.policy.training_mode or tag in agent.muted_hints:
             return
         agent.notes.append(
             (tag, f'{text} (Mute this hint with await rlm.hints.mute("{tag}").)')

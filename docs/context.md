@@ -12,7 +12,7 @@ Compaction is on by default and unlimited: `compaction: false` turns it off and 
 
 **Replies that run into the window.** A reply cut off by the advertised context window stays in the conversation, minus any tool call it was cut off in, and compaction runs at once with the summary asked to record where that reply left off and what came next. The session continues from the summary, so every reply it produced is one the conversation builds on. A reply stopped by a completion cap below the window is the turn's answer and ends the prompt like any reply without a tool call. Without an advertised window the two cannot be told apart, and a length-cut reply ends the prompt.
 
-For training, set `max_compaction_attempts: 1`. An unusable final summary (empty, tool-calling, or not normally terminated) ends the prompt with `format_violation`. Its terminal attempt is advertised as a `format_violation` semantic edge so a trainer can retain those tokens and assign zero reward. Earlier discarded attempts remain separate. A rejected provider request or an exhausted context-recovery path remains `compaction_failed`, without a format-violation edge.
+Training mode uses one attempt per compaction. An unusable final summary (empty, tool-calling, or not normally terminated) ends the prompt with `format_violation`. Its terminal attempt is advertised as a `format_violation` semantic edge so a trainer can retain those tokens and assign zero reward. Earlier discarded attempts remain separate. A rejected provider request or an exhausted context-recovery path ends with `compaction_failed` without a format-violation edge.
 
 The kernel keeps running through compaction, so variables, imports and in-memory data survive it. The same policy applies to every agent in the tree.
 

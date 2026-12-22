@@ -114,6 +114,7 @@ class _SupervisorSnapshot(_ContractModel):
 
 
 class _LimitsSnapshot(_ContractModel):
+    training_mode: bool
     max_depth: int = Field(ge=0)
     max_concurrent_subagents: int = Field(gt=0)
     max_subagent_calls: int | None = Field(default=None, gt=0)

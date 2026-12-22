@@ -43,6 +43,7 @@ The only process environment variable is `RLM_HOME` (default `~/.rlm`): the root
 
 | Field | Default | Meaning |
 | --- | --- | --- |
+| `training_mode` | false | Use one compaction attempt and disable automatic continuation nudges and supervisor hints throughout the session tree |
 | `max_total_tokens` | 1,000,000 | New tokens across the whole tree: each call's completion plus uncached prompt. Once reached, every engine stops before its next model call and no more agents are spawned. The default terminator |
 | `max_total_turns` | null | Model calls across the tree, compaction excluded |
 | `max_depth` | 1 | How deep agents can recurse; 0 disables `rlm.agent.spawn` |
@@ -56,9 +57,11 @@ The only process environment variable is `RLM_HOME` (default `~/.rlm`): the root
 | `summarize_at_tokens` | null | Compaction threshold; null derives it from the provider's advertised context window |
 | `summary_budget_tokens` | 24,576 | Room a summary reply gets, reasoning included, capped at half a known window; a summary request that would leave less is trimmed first |
 | `max_compactions` | null | Compactions per session |
-| `max_compaction_attempts` | 5 | Summary attempts within one compaction |
+| `max_compaction_attempts` | 5 | Summary attempts within one compaction. Training mode uses one |
 | `allow_git` | false | Lift the guard that refuses Git commands reaching beyond the current branch (other refs, branch and tag listings, `clone`, `fetch`, `pull`) |
 | `vision` | false | The model reads images: images a tool call shows (`attach_image(path, ...)`, image display output, MCP image blocks; up to 10 MiB of image file bytes in total per tool call) are sent as image parts in the tool response with its original tool call ID. Off, the result keeps a text pointer per image, naming an attached image's file |
+
+With `training_mode` enabled, an empty reply with a normal stop and no tool call ends the prompt with `format_violation`. A nonempty plan-like reply without a tool call ends the prompt normally. Tool results and errors, kernel recovery notices, inbox events, and explicit steering remain available.
 
 **Model-call admission.** `max_concurrent_subagents` bounds calls across the tree. Queued calls closer to the root go first, FIFO within a depth, and calls in flight are not preempted, so continuous shallow work can delay deeper agents. Tools, child waits and the backoff between outer retries hold no slot; the SDK's own retries stay within one. The limit is per tree: a cap across trees belongs in the runner or inference gateway.
 
@@ -89,7 +92,7 @@ The ACP stop reason says when a limit cut a prompt short; the snapshot's `last_s
 | `max_total_tokens` | The tree reached `max_total_tokens` | `max_tokens` |
 | `token_budget` | The agent reached its `max_tokens` | `max_tokens` |
 | `compaction_failed` | A compaction failed with the context full | `max_tokens` |
-| `format_violation` | The final summary response was unusable | `end_turn` |
+| `format_violation` | The final summary response was unusable, or a reply ended empty in training mode | `end_turn` |
 | `cancelled` | The client cancelled the prompt | `cancelled` |
 
 ## Tracing headers
