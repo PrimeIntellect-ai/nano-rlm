@@ -224,6 +224,7 @@ class RLMEngine:
         self.model = config.model
         self.cwd = config.execution_cwd or cwd or os.getcwd()
         self.exec_timeout = config.policy.exec_timeout
+        self.training_mode = config.policy.training_mode
         self.max_total_turns = config.policy.max_total_turns
         self.max_tool_output_bytes = config.policy.max_tool_output_bytes
         self.compaction = config.policy.compaction
@@ -231,7 +232,9 @@ class RLMEngine:
         self.summary_budget_tokens = config.policy.summary_budget_tokens
         self.context_window: int | None = None
         self.max_compactions = config.policy.max_compactions
-        self.max_compaction_attempts = config.policy.max_compaction_attempts
+        self.max_compaction_attempts = (
+            1 if self.training_mode else config.policy.max_compaction_attempts
+        )
         self.system_prompt_path = config.system_prompt_path
         self.append_to_system_prompt = config.resolved_append_to_system_prompt
         self.max_depth = config.policy.max_depth
@@ -925,12 +928,20 @@ class RLMEngine:
                     continue
                 if self._deliver_supervisor_input(include_queue=True, notify=False):
                     continue
+                empty = not (msg.content or "").strip()
+                normal_stop = response.choices[0].finish_reason in (
+                    None,
+                    "stop",
+                    "tool_calls",
+                )
+                if self.training_mode and empty and normal_stop:
+                    self._metrics.stop_reason = "format_violation"
+                    break
                 # Give empty replies a bounded opportunity to continue.
                 if (
-                    not (msg.content or "").strip()
-                    # Length-limited responses are handled by compaction.
-                    and response.choices[0].finish_reason
-                    in (None, "stop", "tool_calls")
+                    not self.training_mode
+                    and empty
+                    and normal_stop
                     and self._empty_reply_nudges < MAX_EMPTY_REPLY_NUDGES
                 ):
                     self._empty_reply_nudges += 1
@@ -947,9 +958,9 @@ class RLMEngine:
                     )
                     continue
                 if (
-                    _looks_like_plan(msg.content or "")
-                    and response.choices[0].finish_reason
-                    in (None, "stop", "tool_calls")
+                    not self.training_mode
+                    and normal_stop
+                    and _looks_like_plan(msg.content or "")
                     and self._plan_reply_nudges < MAX_PLAN_REPLY_NUDGES
                 ):
                     self._plan_reply_nudges += 1
@@ -1632,6 +1643,7 @@ class RLMEngine:
                 else 0,
             },
             "limits": {
+                "training_mode": self.training_mode,
                 "max_depth": self.runtime_config.policy.max_depth,
                 "max_concurrent_subagents": self.runtime_config.policy.max_concurrent_subagents,
                 "max_subagent_calls": self.runtime_config.policy.max_subagent_calls,

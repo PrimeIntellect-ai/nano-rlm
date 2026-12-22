@@ -146,6 +146,7 @@ class _Engine:
             },
             "supervisor": {"subagent_calls": 0, "active_subagent_calls": 0},
             "limits": {
+                "training_mode": False,
                 "max_depth": 0,
                 "max_concurrent_subagents": 4,
                 "max_subagent_calls": None,
@@ -981,9 +982,12 @@ async def test_acp_stop_reason_names_the_spent_limit(
     assert snapshot["last_stop_reason"] == last_stop_reason
 
 
-@pytest.mark.parametrize("attempts", [1, 5])
+@pytest.mark.parametrize(
+    ("attempts", "training_mode", "effective_attempts"),
+    [(1, False, 1), (5, False, 5), (5, True, 1)],
+)
 async def test_acp_prompt_snapshot_records_compaction_edge(
-    monkeypatch, tmp_path, attempts
+    monkeypatch, tmp_path, attempts, training_mode, effective_attempts
 ):
     client = DummyClient(
         [
@@ -1008,10 +1012,14 @@ async def test_acp_prompt_snapshot_records_compaction_edge(
     runtime_metadata[RUNTIME_METADATA_KEY]["policy"]["max_compaction_attempts"] = (
         attempts
     )
+    runtime_metadata[RUNTIME_METADATA_KEY]["policy"]["training_mode"] = training_mode
     created = await agent.new_session(str(tmp_path), **runtime_metadata)
 
     try:
         response = await agent.prompt(created.session_id, [text_block("compact")])
+        snapshot = response.field_meta[SESSION_METADATA_KEY]
+        assert snapshot["limits"]["training_mode"] is training_mode
+        assert snapshot["limits"]["max_compaction_attempts"] == effective_attempts
         assert all(
             [tool["function"]["name"] for tool in call["tools"]] == ["add"]
             for call in client.calls
@@ -1026,7 +1034,7 @@ async def test_acp_prompt_snapshot_records_compaction_edge(
         request_ids = [
             call["extra_headers"]["X-ACP-Model-Request-ID"] for call in client.calls
         ]
-        if attempts == 1:
+        if effective_attempts == 1:
             turn, rejected_tool = request_ids
             assert response.stop_reason == "end_turn"
             assert (
