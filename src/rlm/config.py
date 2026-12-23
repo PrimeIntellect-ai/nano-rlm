@@ -7,7 +7,14 @@ in-memory via ``model_copy``. There is no environment-variable resolution.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from rlm.network import NetworkBlocklist
 from rlm.semantic import ACP_EXTENSION_HEADER_NAMES
@@ -15,7 +22,9 @@ from rlm.skills.search import SearchProvider
 
 
 class _ConfigModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, hide_input_in_errors=True
+    )
 
 
 class ProviderConfig(_ConfigModel):
@@ -120,6 +129,21 @@ class TcpExecutionConfig(_ConfigModel):
     token: str = Field(min_length=32, repr=False)
 
 
+class ExecutionGateConfig(_ConfigModel):
+    """Trusted authorization endpoint, kept outside the workspace."""
+
+    url: str = Field(repr=False)
+    token: str = Field(pattern=r"^[!-~]+$", repr=False)
+
+    @field_validator("url")
+    @classmethod
+    def _validate_endpoint(cls, url: str) -> str:
+        endpoint = AnyHttpUrl(url)
+        if endpoint.username or endpoint.password:
+            raise ValueError("execution_gate.url must not contain credentials")
+        return str(endpoint)
+
+
 class RuntimeConfig(_ConfigModel):
     """Configuration resolved once at an RLM process boundary."""
 
@@ -140,6 +164,7 @@ class RuntimeConfig(_ConfigModel):
     execution_command: tuple[str, ...] | None = None
     """Trusted argv launching an rlm.execution worker in the task environment."""
     execution_tcp: TcpExecutionConfig | None = None
+    execution_gate: ExecutionGateConfig | None = None
     search_api_key: str | None = Field(default=None, repr=False)
     search_provider: SearchProvider = "serper"
     """Backend of the ``search`` skill; ``search_api_key`` is this provider's key."""
@@ -155,6 +180,8 @@ class RuntimeConfig(_ConfigModel):
                 raise ValueError("execution_command must contain nonempty arguments")
             if self.execution_tcp is not None:
                 raise ValueError("choose execution_command or execution_tcp")
+        if self.execution_gate is not None and not self.split_execution:
+            raise ValueError("execution_gate requires split execution")
         return self
 
     @property

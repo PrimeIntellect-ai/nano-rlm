@@ -20,11 +20,15 @@ from dataclasses import asdict
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
+
 from rlm.broker import BrokerEndpoint
+from rlm.config import ExecutionGateConfig
 from rlm.tools.ipython import IPythonREPL, build_kernel_env
 from rlm.tools.base import ToolContext, ToolOutcome
 from rlm.tools.output import OutputSize
@@ -160,6 +164,53 @@ class _Peer:
                         future.set_exception(exc)
 
 
+class _ExecutionGate(httpx.Client):
+    """Authorize workspace requests on the harness side of the transport."""
+
+    def __init__(self, config: ExecutionGateConfig):
+        super().__init__(
+            headers={"Authorization": f"Bearer {config.token}"},
+            timeout=httpx.Timeout(3600, connect=5),
+            trust_env=config.url.startswith("https://"),
+        )
+        self.url = config.url
+
+    def check(self, name: str, arguments: dict) -> str | None:
+        """Return the policy's substitute output, or None to dispatch the call."""
+        body = {
+            "tool_call_id": f"rlm:{uuid.uuid4().hex}",
+            "name": name,
+            "arguments": arguments,
+        }
+        for attempt in range(4):
+            try:
+                response = self.post(self.url, json=body)
+                break
+            except httpx.TransportError as exc:
+                if attempt == 3:
+                    # Host errors can cross back into the kernel. Keep the endpoint private.
+                    raise RuntimeError(
+                        f"execution gate failed: {type(exc).__name__}"
+                    ) from None
+                time.sleep(0.2 * (attempt + 1))
+        if not response.is_success:
+            raise RuntimeError(f"execution gate returned HTTP {response.status_code}")
+        try:
+            verdict = response.json()
+        except ValueError:
+            raise RuntimeError("invalid execution gate response") from None
+        match verdict:
+            case {"action": "allow"}:
+                return None
+            case {"action": "deny", "message": dict() as message}:
+                text = message.get("content", "")
+            case {"action": "stop"}:
+                text = verdict.get("reason")
+            case _:
+                raise RuntimeError("invalid execution gate verdict")
+        return text if isinstance(text, str) else json.dumps(text)
+
+
 class RemoteREPL(IPythonREPL):
     """The IPython execution-session interface backed by a separate worker."""
 
@@ -168,6 +219,7 @@ class RemoteREPL(IPythonREPL):
         *,
         command=None,
         tcp=None,
+        gate: ExecutionGateConfig | None = None,
         transport: ExecutionTransport | None = None,
         tools=("ipython",),
         **kwargs,
@@ -180,6 +232,7 @@ class RemoteREPL(IPythonREPL):
         self.transport = transport or (
             TcpTransport(tcp) if tcp else StdioTransport(command)
         )
+        self._gate = _ExecutionGate(gate) if gate is not None else None
         self._peer = None
         self.session_dir = None
         self._history_sent = 0
@@ -245,6 +298,7 @@ class RemoteREPL(IPythonREPL):
         if self._control_done is not None:
             # A call must not overtake a pending interrupt or its release.
             self._control_done.result()
+        blocked = self._gate.check(name, args) if self._gate is not None else None
         # The ledger only grows: the worker gets what it hasn't seen, in chunks
         # that fit a frame however long the session runs.
         with open(self.session.dir / "messages.jsonl", "rb") as ledger:
@@ -257,6 +311,11 @@ class RemoteREPL(IPythonREPL):
         for chunk in head:
             self._peer.call("history", self._history_chunk(chunk))
             self._history_sent += len(chunk)
+        if blocked is not None:
+            # A refused call still advances the ledger, without submitting a cell.
+            self._peer.call("history", self._history_chunk(last), timeout=30)
+            self._history_sent += len(last)
+            return ToolOutcome(content=blocked)
         result = self._peer.call(
             "tool",
             {
@@ -290,6 +349,10 @@ class RemoteREPL(IPythonREPL):
     def host_call(self, method, params):
         """Call the worker's WorkspaceHost: the supervisor's jobs, services and path
         watches in the workspace."""
+        if self._gate is not None and method != "host.events":
+            blocked = self._gate.check(method, params)
+            if blocked is not None:
+                raise RuntimeError(blocked or "execution blocked by policy")
         return self._peer.call(method, params)
 
     def interrupt(self):
@@ -306,6 +369,8 @@ class RemoteREPL(IPythonREPL):
             except Exception:
                 logger.warning("execution worker close failed", exc_info=True)
             finally:
+                if self._gate is not None:
+                    self._gate.close()
                 self.transport.close()
                 self._executor.shutdown(wait=False)
 
