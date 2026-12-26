@@ -535,6 +535,35 @@ def _exchanges(count: int, output_chars: int) -> list[dict]:
     return messages
 
 
+@pytest.mark.parametrize("completion_tokens", [2_000, 2_001])
+async def test_summary_over_its_budget_is_rejected(session, completion_tokens):
+    client = _ScriptedClient(
+        [
+            _response(
+                DummyMessage(content="summary"), completion_tokens=completion_tokens
+            )
+        ]
+    )
+    engine = RLMEngine(
+        client=client,  # type: ignore[arg-type]
+        session=session,
+        runtime_config=_config(summary_budget_tokens=2_000, max_compaction_attempts=1),
+    )
+    engine.context_window = 10_000
+    messages = _exchanges(4, 100)
+    session.replace_context(messages, reason="start")
+    try:
+        if completion_tokens > 2_000:
+            with pytest.raises(CompactionFormatViolation):
+                await engine._compact_branch(messages, turn=0, context_tokens=1_000)
+        else:
+            await engine._compact_branch(messages, turn=0, context_tokens=1_000)
+    finally:
+        engine.close()
+
+    assert engine._metrics.num_compactions == (completion_tokens <= 2_000)
+
+
 @pytest.mark.parametrize("context_tokens", [1_000, 9_800])
 async def test_summary_request_keeps_its_budget(session, context_tokens):
     """A summary request that would leave the summary less than its budget is trimmed
