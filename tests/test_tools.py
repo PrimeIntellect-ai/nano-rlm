@@ -264,6 +264,15 @@ def test_truncate_tool_output_budget_override():
     assert "bytes truncated" in tight
 
 
+def test_truncate_tool_output_keeps_nothing_when_budget_allows_no_ends():
+    """A one-byte budget keeps neither end instead of returning the whole output."""
+    from rlm.compaction import truncate_tool_output
+
+    out = truncate_tool_output("abcdef", max_bytes=1)
+    assert "abcdef" not in out
+    assert "6 bytes truncated" in out
+
+
 def test_new_tokens_excludes_cached_prompt():
     from types import SimpleNamespace
 
