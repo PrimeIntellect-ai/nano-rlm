@@ -1502,7 +1502,14 @@ class RLMEngine:
                 # counts, so a reply that lives entirely in the reasoning channel
                 # is resampled like an empty one.
                 text = (message.content or "").strip()
-                if choice.finish_reason == "stop" and not message.tool_calls and text:
+                # The provider may not know the budget, so the reply's own usage decides.
+                within_budget = usage.completion_tokens <= self._summary_budget
+                if (
+                    choice.finish_reason == "stop"
+                    and not message.tool_calls
+                    and text
+                    and within_budget
+                ):
                     summary_text = text
                     break
                 if last_attempt:
