@@ -888,6 +888,17 @@ class RLMEngine:
                         if isinstance(fn, dict):
                             fn["arguments"] = "{}"
             step_start = self.session.message_count
+            budget_spent = bool(
+                self.max_tokens
+                and self._total_usage.completion_tokens >= self.max_tokens
+            )
+            if msg.tool_calls and budget_spent:
+                # A stopped run keeps the reply text, never an unanswered call.
+                msg_dict.pop("tool_calls", None)
+                self.session.log_assistant(turn, None, msg_dict)
+                self._metrics.stop_reason = "token_budget"
+                final_text = msg.content or "[token budget exhausted]"
+                break
             self.session.log_assistant(turn, tool_calls_log, msg_dict)
             messages = self.session.messages
 
@@ -914,10 +925,7 @@ class RLMEngine:
                 self._publish_agent_step(step_start)
 
             # Token budget check
-            if (
-                self.max_tokens
-                and self._total_usage.completion_tokens >= self.max_tokens
-            ):
+            if budget_spent:
                 self._metrics.stop_reason = "token_budget"
                 final_text = msg.content or "[token budget exhausted]"
                 break
