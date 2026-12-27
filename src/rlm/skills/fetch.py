@@ -33,7 +33,7 @@ def html_to_text(body: str) -> str:
 
 def normalize_url(url: str) -> str:
     """Assume ``https://`` when the URL has no scheme."""
-    return url if re.match(r"^https?://", url) else "https://" + url
+    return url if re.match(r"^https?://", url, re.IGNORECASE) else "https://" + url
 
 
 def fetch_error(url: str, exc: Exception) -> str:
