@@ -10,6 +10,17 @@ from __future__ import annotations
 from pathlib import Path
 
 
+def replace_once(text: str, old: str, new: str) -> tuple[int, str]:
+    """The occurrences of ``old`` in ``text``, and ``text`` with the first replaced.
+
+    ``text`` is read without newline translation. In a CRLF file, line breaks in ``old``
+    and ``new`` are written as CRLF so the replacement matches and keeps the file's endings.
+    """
+    if "\r\n" in text and "\r\n" not in old:
+        old, new = (v.replace("\r\n", "\n").replace("\n", "\r\n") for v in (old, new))
+    return text.count(old), text.replace(old, new, 1)
+
+
 async def run(path: str, old_str: str, new_str: str) -> str:
     """Replace a unique string in a file.
 
@@ -26,9 +37,11 @@ async def run(path: str, old_str: str, new_str: str) -> str:
         filepath = Path.cwd() / filepath
     if not filepath.exists():
         raise FileNotFoundError(f"{path} not found")
-    content = filepath.read_text()
-    count = content.count(old_str)
+    with filepath.open(newline="") as stream:
+        content = stream.read()
+    count, edited = replace_once(content, old_str, new_str)
     if count != 1:
         raise ValueError(f"old_str must appear exactly once in {path} (found {count})")
-    filepath.write_text(content.replace(old_str, new_str, 1))
+    with filepath.open("w", newline="") as stream:
+        stream.write(edited)
     return f"Edited {path}"
