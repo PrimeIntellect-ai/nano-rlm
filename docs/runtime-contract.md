@@ -34,6 +34,7 @@ The agent accepts text prompts, and stdio or streamable-HTTP MCP servers (with H
 | `execution_command` | list or null | A trusted argv starting `python -m rlm.execution`, for [split execution](split-execution.md) over stdio |
 | `execution_cwd` | string or null | The tools' working directory in split execution |
 | `execution_tcp` | object or null | `host`, `port` and `token` of a worker for split execution over TCP |
+| `execution_gate` | object or null | Optional [workspace authorization](split-execution.md#workspace-authorization): full endpoint `url` and bearer `token`. Requires `execution_command` or `execution_tcp` |
 
 Recursive children inherit their parent's configuration in memory, one level deeper; nothing is re-read.
 

@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from rlm.client import ModelTransportError
 from rlm.engine import RLMEngine
 from rlm.config import (
+    ExecutionGateConfig,
     ExecutionPolicy,
     TcpExecutionConfig,
     InvocationContext,
@@ -74,6 +75,8 @@ class _ContractModel(BaseModel):
 
 
 class _RuntimeMetadata(_ContractModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     session_id: str = Field(
         pattern=r"^[A-Za-z0-9._:-]{1,128}$",
     )
@@ -89,6 +92,7 @@ class _RuntimeMetadata(_ContractModel):
     execution_tcp: TcpExecutionConfig | None = None
     execution_cwd: str | None = None
     execution_command: list[Annotated[str, Field(min_length=1)]] | None = None
+    execution_gate: ExecutionGateConfig | None = None
     kernel_env: dict[str, str]
     search_api_key: str | None
     search_provider: SearchProvider = "serper"
@@ -192,7 +196,10 @@ def _session_metadata(state: _SessionState) -> dict[str, Any]:
 
 
 def _validation_fields(error: ValidationError) -> list[str]:
-    return [".".join(str(part) for part in item["loc"]) for item in error.errors()]
+    return [
+        ".".join(str(part) for part in item["loc"]) or item["msg"]
+        for item in error.errors()
+    ]
 
 
 def _runtime_config(meta_kwargs: Any) -> tuple[RuntimeConfig, str]:
@@ -229,6 +236,7 @@ def _runtime_config(meta_kwargs: Any) -> tuple[RuntimeConfig, str]:
                 execution_command=tuple(payload.execution_command)
                 if payload.execution_command is not None
                 else None,
+                execution_gate=payload.execution_gate,
                 search_api_key=payload.search_api_key,
                 search_provider=payload.search_provider,
                 network_block=tuple(payload.network_block),

@@ -623,6 +623,7 @@ class RLMEngine:
             repl_type = RemoteREPL
             repl_options["command"] = self.runtime_config.execution_command
             repl_options["tcp"] = self.runtime_config.execution_tcp
+            repl_options["gate"] = self.runtime_config.execution_gate
             repl_options["tools"] = [tool.name for tool in self._active_tools]
         self._repl = repl_type(
             **repl_options,

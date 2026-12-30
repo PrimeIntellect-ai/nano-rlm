@@ -21,6 +21,7 @@ from rlm.acp import (
     RUNTIME_METADATA_KEY,
     SESSION_METADATA_KEY,
     RLMACPAgent,
+    _runtime_config,
 )
 from rlm.engine import RLMEngine
 from rlm.history import History
@@ -846,6 +847,30 @@ async def test_acp_requires_runtime_metadata(tmp_path):
         await agent.new_session(str(tmp_path))
 
     assert agent._sessions == {}
+
+
+def test_acp_execution_gate_requires_split_execution():
+    gate = {"url": "https://gate.test/tool", "token": "gate-secret"}
+    with pytest.raises(RequestError) as error:
+        _runtime_config(_runtime_metadata(execution_gate=gate))
+    assert "execution_gate requires split execution" in error.value.data["reason"]
+
+    tcp = {"host": "worker", "port": 1234, "token": "x" * 32}
+    config, _ = _runtime_config(
+        _runtime_metadata(execution_tcp=tcp, execution_gate=gate)
+    )
+    assert config.execution_gate.model_dump() == gate
+    assert gate["token"] not in repr(config)
+    for invalid in (
+        {**gate, "token": ""},
+        {"token": gate["token"]},
+        {**gate, "url": "http://"},
+    ):
+        with pytest.raises(RequestError) as error:
+            _runtime_config(
+                _runtime_metadata(execution_tcp=tcp, execution_gate=invalid)
+            )
+        assert gate["token"] not in repr(error.value.__cause__)
 
 
 async def test_acp_session_reuses_engine(monkeypatch, tmp_path):
