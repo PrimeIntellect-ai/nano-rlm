@@ -9,15 +9,20 @@ from rlm.client import call_with_retries, model_call_headers, stream_completion
 from rlm.compaction import is_context_overflow
 
 
-def chunk(delta=None, finish_reason=None, **extra):
+def chunk(delta=None, finish_reason=None, logprobs=None, **extra):
+    choice = (
+        None
+        if delta is None
+        else {"index": 0, "delta": delta, "finish_reason": finish_reason}
+    )
+    if choice is not None and logprobs is not None:
+        choice["logprobs"] = logprobs
     return {
         "id": "reply",
         "object": "chat.completion.chunk",
         "created": 1,
         "model": "m",
-        "choices": []
-        if delta is None
-        else [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        "choices": [] if choice is None else [choice],
         **extra,
     }
 
@@ -69,16 +74,42 @@ async def test_stream_preserves_response_fields(finish_reason):
                 ],
             }
         ),
-        chunk({"content": "Hello", "refusal": "Cannot "}),
+        chunk(
+            {
+                "content": "Hello",
+                "refusal": "Cannot ",
+                "audio": {
+                    "id": "aud_1",
+                    "data": "abc",
+                    "transcript": "Hi ",
+                    "expires_at": 999,
+                },
+            },
+            logprobs={
+                "content": [
+                    {
+                        "token": "Hello",
+                        "logprob": -0.25,
+                        "bytes": list(b"Hello"),
+                        "top_logprobs": [],
+                    }
+                ]
+            },
+        ),
         chunk(
             {
                 "refusal": "do that",
+                "audio": {"data": "def", "transcript": "there"},
                 "tool_calls": [
                     {
                         "index": 0,
                         "id": "call",
                         "type": "function",
-                        "function": {"name": "echo", "arguments": '{"text":'},
+                        "function": {
+                            "name": "echo",
+                            "namespace": "util",
+                            "arguments": '{"text":',
+                        },
                     }
                 ],
             }
@@ -115,7 +146,18 @@ async def test_stream_preserves_response_fields(finish_reason):
         {"type": "reasoning.text", "id": "r", "text": "Think more"}
     ]
     assert message.tool_calls[0].function.arguments == '{"text":"hi"}'
-    assert "index" not in message.tool_calls[0].model_dump()
+    dumped_call = message.tool_calls[0].model_dump()
+    assert "index" not in dumped_call
+    assert dumped_call["function"]["namespace"] == "util"
+    assert message.audio is not None
+    assert message.audio.id == "aud_1"
+    assert message.audio.data == "abcdef"
+    assert message.audio.transcript == "Hi there"
+    assert message.audio.expires_at == 999
+    assert response.choices[0].logprobs is not None
+    assert [tok.token for tok in response.choices[0].logprobs.content or []] == [
+        "Hello"
+    ]
     assert response.choices[0].finish_reason == finish_reason
     assert response.usage.model_dump(exclude_none=True) == usage
     assert responses[0].is_closed

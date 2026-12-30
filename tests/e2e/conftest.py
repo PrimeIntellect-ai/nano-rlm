@@ -324,7 +324,10 @@ def agent(tmp_path, mode):
         client = _Client()
         executable = str(Path(sys.executable).parent / "rlm")
         env = {**os.environ, "RLM_HOME": str(home)}
-        async with spawn_agent_process(client, executable, "--acp", env=env) as (
+        # Let pytest capture the agent traceback when ACP reports "Internal error".
+        async with spawn_agent_process(
+            client, executable, "--acp", env=env, transport_kwargs={"stderr": None}
+        ) as (
             connection,
             _process,
         ):
