@@ -3,7 +3,7 @@
 nano-rlm keeps the model's tool list short and puts everything else in Python. By default the model has one native tool, `ipython`, and reaches shell commands, edits, web pages, MCP servers and installed packages as callables in its kernel. Native tool calling is available for runs that want it, and skills teach workflows on top of either.
 
 | Kind | Selected by | The model uses it as |
-|---|---|---|
+| --- | --- | --- |
 | [Native tools](#native-tools) | `builtin_tools` in the contract | a tool call |
 | [Built-in Python tools](#built-in-python-tools) | `skills` in the contract | `await edit(...)` in a cell |
 | [Python tool packages](#python-tool-packages) | installed by the host under `$RLM_HOME/skills` | `await websearch(...)`, or a shell command |
@@ -15,7 +15,7 @@ nano-rlm keeps the model's tool list short and puts everything else in Python. B
 `builtin_tools` selects the model's tools; null selects `["ipython"]`.
 
 | Tool | Does |
-|---|---|
+| --- | --- |
 | `ipython` | Runs a cell in the agent's persistent kernel, with an optional `timeout` up to 600 seconds |
 | `bash` | Runs one `bash -c` command in the working directory and returns stdout, stderr and a nonzero exit code |
 | `edit` | Replaces one exact occurrence of a string in a file |
@@ -28,13 +28,17 @@ Whenever `ipython` is active, the model also gets the native `wait` tool ([Inbox
 The contract's `skills` list pre-imports these into the kernel by name:
 
 | Name | Call |
-|---|---|
+| --- | --- |
 | `bash` | `await bash("...")`: the `bash` tool's semantics from a cell |
 | `edit` | `await edit(path=..., old_str=..., new_str=...)`: a single-occurrence replacement |
 | `fetch` | `await fetch(url=...)`: a URL as cleaned text |
-| `search` | `await search(query=...)`: web search through Serper or You.com Eco Search (`search_provider`), returning titles, URLs and snippets |
+| `search` | `await search(query=...)`: web search through Serper, You.com Eco Search or Parallel (`search_provider`), returning titles, URLs and snippets |
 
 `search` runs in the supervisor through the capability broker, so `search_api_key` never reaches the kernel or its subprocesses; `network_block` filters its results. The others run in the kernel.
+
+For [Parallel](https://docs.parallel.ai/integrations/mcp/quickstart), include `"search"` in `skills` and set `"search_provider": "parallel"` and `"search_api_key": null` in the runtime object. Call `await search(query="Python asyncio tasks")` as usual. The supervisor sends the query to `https://mcp.parallel.ai/mcp?tools=web_search` with a `nano-rlm/<version>` User-Agent for aggregate usage measurement. It sends no API key or conversation history. Anonymous searches are free and rate limited. A failure never switches providers.
+
+`network_block` removes whole results before `num_results` is applied. To switch back, omit `search_provider` and supply your Serper key in the next session. Remove `search` from `skills` to disable it.
 
 ## Images
 

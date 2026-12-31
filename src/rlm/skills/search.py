@@ -1,9 +1,4 @@
-"""Built-in ``search`` skill — web search via Serper or You.com Eco Search.
-
-Enabled via ``RLM_SKILLS``; pre-imported into the IPython kernel so the agent calls
-``await search(query="...")``. Needs the provider's API key. Ported from the Serper
-``websearch`` skill in research-environments/rlm_browsecomp.
-"""
+"""Built-in web search, brokered by the supervisor."""
 
 from __future__ import annotations
 
@@ -17,7 +12,7 @@ from rlm.network import NetworkBlocklist, network_url_is_blocked
 SERPER_URL = "https://google.serper.dev/search"
 ECO_URL = "https://ydc-index.io/v1/eco_search"
 
-SearchProvider = Literal["serper", "eco"]
+SearchProvider = Literal["serper", "eco", "parallel"]
 
 
 def format_results(results, query: str) -> str:
@@ -71,16 +66,35 @@ async def run_with_api_key(
     network_block: NetworkBlocklist = (),
     provider: SearchProvider = "serper",
 ) -> str:
-    """Run a web search via Serper or You.com Eco Search and return formatted results.
+    """Run a web search and return formatted results.
 
     Args:
         query: Web search query.
         num_results: Number of results to return.
-        provider: The search provider; ``api_key`` is its key.
+        provider: The search provider. Parallel ignores ``api_key``.
 
     Returns:
         One formatted text string containing titles, URLs, and snippets.
     """
+    if provider == "parallel":
+        from rlm.skills._parallel import parallel_results
+
+        try:
+            results = await parallel_results(query)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 429:
+                delay = exc.response.headers.get("retry-after", "")
+                hint = (
+                    f" Retry after {delay} seconds."
+                    if delay.isdecimal() and len(delay) <= 8
+                    else ""
+                )
+                raise RuntimeError(f"web search rate limited.{hint}") from None
+            raise RuntimeError("web search is unavailable") from None
+        except Exception:
+            raise RuntimeError("web search is unavailable") from None
+        return _format_search_results(results, query, num_results, network_block)
+
     match provider:
         case "serper":
             key_name, fetch = "SERPER_API_KEY", _serper_results
