@@ -161,8 +161,8 @@ EMPTY_REPLY_NUDGE = (
 MAX_PLAN_REPLY_NUDGES = 1
 
 # A reply cut off by the per-call output cap (`max_tokens` of the request, not the context window) is not a final
-# answer: it stays in the conversation, minus any tool call it was cut off in, and the model continues. Bounded per
-# run of consecutive cut-off replies.
+# answer: it stays in the conversation without any tool call it was cut off in (that call is not run), a runtime
+# nudge follows, and the model continues. Bounded per run of consecutive cut-off replies.
 MAX_OUTPUT_CAP_NUDGES = 8
 OUTPUT_CAP_NUDGE = (
     "Your last reply hit the per-reply output limit and was cut off. Continue from where it stopped, and keep each "
@@ -878,6 +878,36 @@ class RLMEngine:
                     break
                 continue
 
+            if (
+                response.choices[0].finish_reason == "length"
+                and self._output_cap_nudges < MAX_OUTPUT_CAP_NUDGES
+                and not (
+                    self.max_tokens
+                    and self._total_usage.completion_tokens >= self.max_tokens
+                )
+            ):
+                # Cut off by the per-call output cap with room left in the context window: not a final
+                # answer. A tool call it was cut off in is not run.
+                self._output_cap_nudges += 1
+                msg_dict.pop("tool_calls", None)
+                step_start = self.session.message_count
+                self.session.log_assistant(turn, None, msg_dict)
+                self._publish_agent_step(step_start)
+                message, provenance = runtime_event(
+                    "nudge", OUTPUT_CAP_NUDGE, reason="output_cap"
+                )
+                self.session.log(
+                    {
+                        "type": "output_cap_nudge",
+                        "message": message,
+                        "provenance": provenance,
+                    },
+                    in_context=True,
+                )
+                continue
+            if response.choices[0].finish_reason != "length":
+                self._output_cap_nudges = 0
+
             # Log assistant message; parse tool-call args once, reuse below.
             tool_calls_log: list[dict] | None = None
             parsed_args: list[dict | None] = []
@@ -932,28 +962,6 @@ class RLMEngine:
                 self._metrics.stop_reason = "token_budget"
                 final_text = msg.content or "[token budget exhausted]"
                 break
-
-            if (
-                response.choices[0].finish_reason == "length"
-                and not msg.tool_calls
-                and not self._ran_into_window(response.choices[0].finish_reason, usage)
-                and self._output_cap_nudges < MAX_OUTPUT_CAP_NUDGES
-            ):
-                self._output_cap_nudges += 1
-                message, provenance = runtime_event(
-                    "nudge", OUTPUT_CAP_NUDGE, reason="output_cap"
-                )
-                self.session.log(
-                    {
-                        "type": "output_cap_nudge",
-                        "message": message,
-                        "provenance": provenance,
-                    },
-                    in_context=True,
-                )
-                continue
-            if response.choices[0].finish_reason != "length":
-                self._output_cap_nudges = 0
 
             # No tool calls → done
             if not msg.tool_calls:

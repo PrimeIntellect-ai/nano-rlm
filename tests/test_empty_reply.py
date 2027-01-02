@@ -187,3 +187,24 @@ async def test_output_capped_replies_end_after_budget(session):
     result = await engine.run("write")
     assert result.answer == f"part {MAX_OUTPUT_CAP_NUDGES}"
     assert len(client.calls) == MAX_OUTPUT_CAP_NUDGES + 1
+
+
+async def test_output_capped_tool_call_is_not_run(session):
+    client = DummyClient(
+        [
+            DummyMessage(
+                tool_calls=[DummyToolCall("add", {"a": 1, "b": 2})],
+                finish_reason="length",
+            ),
+            DummyMessage(content="done"),
+        ]
+    )
+    engine = RLMEngine(
+        client=client, session=session, runtime_config=make_runtime_config()
+    )  # type: ignore
+    result = await engine.run("add")
+    assert result.answer == "done"
+    sent = client.calls[1]["messages"]
+    assert not any(m.get("role") == "tool" for m in sent)
+    assert not any(m.get("tool_calls") for m in sent)
+    assert any(OUTPUT_CAP_NUDGE in str(m.get("content")) for m in sent)

@@ -478,8 +478,9 @@ async def test_window_cut_reply_is_kept_and_compacted(session):
 
 
 @pytest.mark.parametrize("prompt_tokens", [100, 1_500])
-async def test_length_cut_below_the_window_ends_the_run(session, prompt_tokens):
-    """A reply stopped by a completion cap is the answer, even past the threshold."""
+async def test_length_cut_below_the_window_continues(session, prompt_tokens):
+    """A reply stopped by a completion cap is not the answer, even past the threshold: no compaction, a nudge, and
+    the model continues."""
     client = _ScriptedClient(
         [
             _response(
@@ -487,6 +488,11 @@ async def test_length_cut_below_the_window_ends_the_run(session, prompt_tokens):
                 prompt_tokens=prompt_tokens,
                 completion_tokens=1_000,
                 finish_reason="length",
+            ),
+            _response(
+                DummyMessage(content="final answer"),
+                prompt_tokens=prompt_tokens + 1_000,
+                completion_tokens=10,
             ),
         ],
         max_model_len=4_000,
@@ -503,10 +509,10 @@ async def test_length_cut_below_the_window_ends_the_run(session, prompt_tokens):
         engine.close()
 
     assert engine.summarize_at_tokens == 2_000
-    assert result.answer == "capped answer"
+    assert result.answer == "final answer"
     assert engine._metrics.stop_reason == "done"
     assert engine._metrics.num_compactions == 0
-    assert len(client.calls) == 1
+    assert len(client.calls) == 2
 
 
 def _exchanges(count: int, output_chars: int) -> list[dict]:
