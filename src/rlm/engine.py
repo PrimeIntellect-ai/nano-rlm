@@ -160,6 +160,15 @@ EMPTY_REPLY_NUDGE = (
 # Allow one continuation nudge for a plan-like reply without a tool call.
 MAX_PLAN_REPLY_NUDGES = 1
 
+# A reply cut off by the per-call output cap (`max_tokens` of the request, not the context window) is not a final
+# answer: it stays in the conversation, minus any tool call it was cut off in, and the model continues. Bounded per
+# run of consecutive cut-off replies.
+MAX_OUTPUT_CAP_NUDGES = 8
+OUTPUT_CAP_NUDGE = (
+    "Your last reply hit the per-reply output limit and was cut off. Continue from where it stopped, and keep each "
+    "reply shorter: finish your reasoning sooner and write long files or outputs over several tool calls."
+)
+
 # Per-prompt limit for string-delimiter hints.
 MAX_QUOTE_NESTING_HINTS = 2
 _QUOTE_NESTING_RE = re.compile(r"Cell In\[\d+\][\s\S]{0,400}?SyntaxError: ")
@@ -309,6 +318,7 @@ class RLMEngine:
         self._turn = 0
         self._empty_reply_nudges = 0
         self._plan_reply_nudges = 0
+        self._output_cap_nudges = 0
         self._quote_nesting_hints = 0
         self._last_answer = ""
         self._has_result = False
@@ -429,6 +439,7 @@ class RLMEngine:
             raise RuntimeError("RLM engine is closed")
         self._empty_reply_nudges = 0  # the nudge budget is per user turn
         self._plan_reply_nudges = 0
+        self._output_cap_nudges = 0
         self._quote_nesting_hints = 0
 
         if self.session is not None:
@@ -921,6 +932,28 @@ class RLMEngine:
                 self._metrics.stop_reason = "token_budget"
                 final_text = msg.content or "[token budget exhausted]"
                 break
+
+            if (
+                response.choices[0].finish_reason == "length"
+                and not msg.tool_calls
+                and not self._ran_into_window(response.choices[0].finish_reason, usage)
+                and self._output_cap_nudges < MAX_OUTPUT_CAP_NUDGES
+            ):
+                self._output_cap_nudges += 1
+                message, provenance = runtime_event(
+                    "nudge", OUTPUT_CAP_NUDGE, reason="output_cap"
+                )
+                self.session.log(
+                    {
+                        "type": "output_cap_nudge",
+                        "message": message,
+                        "provenance": provenance,
+                    },
+                    in_context=True,
+                )
+                continue
+            if response.choices[0].finish_reason != "length":
+                self._output_cap_nudges = 0
 
             # No tool calls → done
             if not msg.tool_calls:

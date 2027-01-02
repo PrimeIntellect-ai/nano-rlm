@@ -6,6 +6,8 @@ from rlm.config import ExecutionPolicy
 from rlm.engine import (
     EMPTY_REPLY_NUDGE,
     MAX_EMPTY_REPLY_NUDGES,
+    MAX_OUTPUT_CAP_NUDGES,
+    OUTPUT_CAP_NUDGE,
     PLAN_REPLY_NUDGE,
     RLMEngine,
     _looks_like_plan,
@@ -150,3 +152,38 @@ async def test_training_mode_ends_without_a_continuation_nudge(
         assert len(client.calls) == 1
     finally:
         await engine.aclose()
+
+
+async def test_output_capped_reply_continues(session):
+    client = DummyClient(
+        [
+            DummyMessage(content="I will first write the long", finish_reason="length"),
+            DummyMessage(tool_calls=[DummyToolCall("add", {"a": 1, "b": 2})]),
+            DummyMessage(content="done"),
+        ]
+    )
+    engine = RLMEngine(
+        client=client, session=session, runtime_config=make_runtime_config()
+    )  # type: ignore
+    result = await engine.run("add")
+    assert result.answer == "done"
+    nudges = [r for r in _records(session) if r.get("type") == "output_cap_nudge"]
+    assert len(nudges) == 1 and OUTPUT_CAP_NUDGE in nudges[0]["message"]["content"]
+    # the cut-off reply and the nudge both reached the model on the next call
+    sent = [str(m.get("content")) for m in client.calls[1]["messages"]]
+    assert any("I will first write the long" in c for c in sent)
+    assert any(OUTPUT_CAP_NUDGE in c for c in sent)
+
+
+async def test_output_capped_replies_end_after_budget(session):
+    capped = [
+        DummyMessage(content=f"part {i}", finish_reason="length")
+        for i in range(MAX_OUTPUT_CAP_NUDGES + 1)
+    ]
+    client = DummyClient(capped)
+    engine = RLMEngine(
+        client=client, session=session, runtime_config=make_runtime_config()
+    )  # type: ignore
+    result = await engine.run("write")
+    assert result.answer == f"part {MAX_OUTPUT_CAP_NUDGES}"
+    assert len(client.calls) == MAX_OUTPUT_CAP_NUDGES + 1

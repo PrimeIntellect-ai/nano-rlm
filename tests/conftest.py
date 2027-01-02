@@ -69,6 +69,7 @@ class DummyMessage:
     content: str | None = None
     tool_calls: list[DummyToolCall] | None = None
     role: str = "assistant"
+    finish_reason: str = "stop"
 
     def model_dump(self, exclude_none: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {"role": self.role, "content": self.content}
@@ -161,7 +162,10 @@ class DummyClient:
         self.calls.append(kwargs)
         if not self.scripted:
             raise AssertionError("DummyClient exhausted: no more scripted messages")
-        return DummyResponse(choices=[DummyChoice(message=self.scripted.pop(0))])
+        message = self.scripted.pop(0)
+        return DummyResponse(
+            choices=[DummyChoice(message=message, finish_reason=message.finish_reason)]
+        )
 
 
 def tool_result(client: DummyClient, turn: int = 0) -> str:
