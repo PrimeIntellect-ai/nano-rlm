@@ -165,8 +165,9 @@ MAX_PLAN_REPLY_NUDGES = 1
 # nudge follows, and the model continues. Bounded per run of consecutive cut-off replies.
 MAX_OUTPUT_CAP_NUDGES = 8
 OUTPUT_CAP_NUDGE = (
-    "Your last reply hit the per-reply output limit and was cut off. Continue from where it stopped, and keep each "
-    "reply shorter: finish your reasoning sooner and write long files or outputs over several tool calls."
+    "Your last reply hit the per-reply output limit and was cut off, so any tool call in it did not run. Continue "
+    "from where it stopped, and keep each reply shorter: finish your reasoning sooner and write long files or "
+    "outputs over several tool calls."
 )
 
 # Per-prompt limit for string-delimiter hints.
