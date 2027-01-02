@@ -160,6 +160,16 @@ EMPTY_REPLY_NUDGE = (
 # Allow one continuation nudge for a plan-like reply without a tool call.
 MAX_PLAN_REPLY_NUDGES = 1
 
+# A reply cut off by the per-call output cap (`max_tokens` of the request, not the context window) is not a final
+# answer: it stays in the conversation without any tool call it was cut off in (that call is not run), a runtime
+# nudge follows, and the model continues. Bounded per run of consecutive cut-off replies.
+MAX_OUTPUT_CAP_NUDGES = 8
+OUTPUT_CAP_NUDGE = (
+    "Your last reply hit the per-reply output limit and was cut off, so any tool call in it did not run. Continue "
+    "from where it stopped, and keep each reply shorter: finish your reasoning sooner and write long files or "
+    "outputs over several tool calls."
+)
+
 # Per-prompt limit for string-delimiter hints.
 MAX_QUOTE_NESTING_HINTS = 2
 _QUOTE_NESTING_RE = re.compile(r"Cell In\[\d+\][\s\S]{0,400}?SyntaxError: ")
@@ -309,6 +319,7 @@ class RLMEngine:
         self._turn = 0
         self._empty_reply_nudges = 0
         self._plan_reply_nudges = 0
+        self._output_cap_nudges = 0
         self._quote_nesting_hints = 0
         self._last_answer = ""
         self._has_result = False
@@ -429,6 +440,7 @@ class RLMEngine:
             raise RuntimeError("RLM engine is closed")
         self._empty_reply_nudges = 0  # the nudge budget is per user turn
         self._plan_reply_nudges = 0
+        self._output_cap_nudges = 0
         self._quote_nesting_hints = 0
 
         if self.session is not None:
@@ -866,6 +878,36 @@ class RLMEngine:
                     final_text = "[context exhausted: compaction failed]"
                     break
                 continue
+
+            if (
+                response.choices[0].finish_reason == "length"
+                and self._output_cap_nudges < MAX_OUTPUT_CAP_NUDGES
+                and not (
+                    self.max_tokens
+                    and self._total_usage.completion_tokens >= self.max_tokens
+                )
+            ):
+                # Cut off by the per-call output cap with room left in the context window: not a final
+                # answer. A tool call it was cut off in is not run.
+                self._output_cap_nudges += 1
+                msg_dict.pop("tool_calls", None)
+                step_start = self.session.message_count
+                self.session.log_assistant(turn, None, msg_dict)
+                self._publish_agent_step(step_start)
+                message, provenance = runtime_event(
+                    "nudge", OUTPUT_CAP_NUDGE, reason="output_cap"
+                )
+                self.session.log(
+                    {
+                        "type": "output_cap_nudge",
+                        "message": message,
+                        "provenance": provenance,
+                    },
+                    in_context=True,
+                )
+                continue
+            if response.choices[0].finish_reason != "length":
+                self._output_cap_nudges = 0
 
             # Log assistant message; parse tool-call args once, reuse below.
             tool_calls_log: list[dict] | None = None
